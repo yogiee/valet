@@ -22,9 +22,9 @@
 Valet runs as a single tray icon and consolidates three responsibilities that previously needed three separate tools, plus one new capability:
 
 - **Kodi launcher.** Launches Kodi at logon (with optional boot delay), kills it cleanly when the system suspends, relaunches it on resume (with optional wake delay). Detects **Steam Big Picture** appearing on screen and gracefully closes Kodi to free GPU/RAM; relaunches Kodi when Big Picture exits.
-- **Remote power + status server.** A small HTTP server on port `5009` (LAN only, token-guarded) exposes `/sleep`, `/sleep/cancel`, `/status`, `/version`, `/notify`, and `/volume`. Root `/` is a token-free health check — *safe* by default, unlike its predecessor.
+- **Remote power + status server.** A small HTTP server on port `5009` (LAN only, token-guarded) exposes `/sleep`, `/sleep/cancel`, `/status`, `/version`, `/notify`, `/volume`, and `/focuskodi`. Root `/` is a token-free health check — *safe* by default, unlike its predecessor.
 - **Toast pass-through.** `POST /notify` from HA renders as a Windows Toast in the Action Center — visible regardless of which app is currently foreground.
-- **AVR Volume OSD** — transparent click-through overlay rendering AVR volume changes pushed by HA, working over Kodi and borderless-fullscreen games. Position / scale / timeout configurable.
+- **AVR Volume OSD** — transparent click-through overlay rendering AVR volume changes pushed by HA, working over windowed-fullscreen Kodi and borderless games. Position / scale / timeout configurable. (See [Kodi display mode](#kodi-display-mode-important-for-the-osd) — exclusive fullscreen can't be drawn over.)
 
 ## Install
 
@@ -122,6 +122,62 @@ sensor:
 ```
 
 `activity` other than `gaming` is pulled from Kodi's JSON-RPC (`http://localhost:8080/jsonrpc`). Enable it in **Kodi → Settings → Services → Control → "Allow remote control via HTTP"**.
+
+## Kodi display mode (important for the OSD)
+
+**Set Kodi to "Full screen window", not "Full screen"** — *Settings → System → Display → Display mode*.
+
+Kodi's true full-screen mode takes exclusive control of the display via DXGI, and no ordinary
+window — including Valet's overlay — can composite on top of it. Windowed-fullscreen looks
+identical, costs nothing on modern hardware, and makes the volume OSD work 100% of the time
+instead of intermittently.
+
+Valet's focus management (below) exists to make that mode behave like true fullscreen: Kodi is
+brought to the foreground after launch, after wake, and after a game exits, so the window never
+sits behind the taskbar.
+
+| Trigger | Behavior |
+|---|---|
+| Kodi launch | Waits for Kodi's window to actually appear, then focuses it |
+| Wake from sleep | Forces MEDIA state and re-focuses Kodi, retrying for `focusRetrySec` |
+| Big Picture opens | Closes Kodi cleanly, then focuses Big Picture |
+| Game/BPM exits | Minimizes the Steam client, relaunches Kodi, focuses it |
+| `POST /focuskodi` | Focuses Kodi on demand — handy to bind to a remote button |
+| Tray → *Focus Kodi* | Same, manually |
+
+Focus knobs in `config.json`:
+
+| Key | Default | Notes |
+|---|---|---|
+| `focusRetrySec` | `10` | How long to keep retrying a foreground steal before giving up |
+| `kodiWindowWaitSec` | `20` | How long to wait for Kodi's window after launch |
+| `minimizeSteamOnGameExit` | `true` | Minimize the desktop Steam client when returning to MEDIA |
+
+## Auto-update
+
+Valet checks GitHub Releases on startup (after a 30s settle) and every `autoUpdateIntervalHours`
+after that. The download is verified against a SHA256 published in the release body, installed with
+the Inno installer in silent mode, and Valet relaunches itself.
+
+| `autoUpdateMode` | Behavior |
+|---|---|
+| `auto` *(default)* | Downloads and installs unattended, once the box is idle |
+| `notify` | Toasts when a new version exists; you install from Settings → Auto Update |
+| `disabled` | No background checks. The manual "Check for updates now" button still works |
+
+| Key | Default | Notes |
+|---|---|---|
+| `autoUpdateMode` | `"auto"` | See table above |
+| `autoUpdateIntervalHours` | `24` | Clamped to 1–168 |
+| `autoUpdateChannel` | `"stable"` | `beta` also picks up pre-releases |
+
+**Installs are deferred while the box is in use.** Applying an update means closing Kodi and
+restarting Valet, which is unacceptable 40 minutes into a film — so `auto` mode holds back whenever
+a game is running or Kodi is playing video/audio, retrying every 15 minutes until the box is idle.
+If Kodi's JSON-RPC doesn't answer, Valet assumes it's in use and defers rather than guessing.
+
+Under the Task Scheduler logon task Valet is already elevated, so the silent install runs without a
+UAC prompt. Launched by hand it isn't, and Windows will ask you to approve one.
 
 ## Volume OSD tuning
 

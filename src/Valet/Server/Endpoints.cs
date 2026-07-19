@@ -99,6 +99,11 @@ internal sealed class Endpoints
                 if (method != "POST") { await Reply405(ctx).ConfigureAwait(false); return; }
                 await HandleVolumeAsync(ctx).ConfigureAwait(false);
                 return;
+
+            case "/focuskodi":
+                if (method != "POST" && method != "GET") { await Reply405(ctx).ConfigureAwait(false); return; }
+                await HandleFocusKodiAsync(ctx).ConfigureAwait(false);
+                return;
         }
 
         await HttpServer.WriteJsonAsync(ctx.Response, 404,
@@ -188,10 +193,29 @@ internal sealed class Endpoints
         }
     }
 
+    private async Task HandleFocusKodiAsync(HttpListenerContext ctx)
+    {
+        if (_lifecycle is null)
+        {
+            await HttpServer.WriteJsonAsync(ctx.Response, 503,
+                new { error = "lifecycle_unavailable" }).ConfigureAwait(false);
+            return;
+        }
+
+        // Blocking (retries for up to focusRetrySec) — keep it off the listener thread.
+        var focused = await Task.Run(() => _lifecycle.FocusKodi()).ConfigureAwait(false);
+
+        await HttpServer.WriteJsonAsync(ctx.Response, focused ? 200 : 409,
+            new { focused, kodiRunning = _lifecycle.IsKodiRunning }).ConfigureAwait(false);
+    }
+
     private async Task HandleSleepAsync(HttpListenerContext ctx)
     {
         var delayStr = ctx.Request.QueryString["delay"];
 
+        // Kodi shutdown happens in PowerActions.BeforeSuspend, which runs on both paths below
+        // immediately before SetSuspendState — so a delayed sleep keeps Kodi alive for the whole
+        // countdown and only closes it when the suspend actually fires.
         if (int.TryParse(delayStr, out var delay) && delay > 0)
         {
             _power.BeginDelayedSuspend(delay);

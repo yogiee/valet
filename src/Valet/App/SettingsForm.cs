@@ -29,8 +29,28 @@ internal sealed class SettingsForm : Form
     private TextBox _authToken = null!;
 
     // Auto Update tab
-    private CheckBox _autoUpdateCheck = null!;
+    private ComboBox _autoUpdateMode = null!;
     private ComboBox _autoUpdateChannel = null!;
+
+    /// <summary>Display wrapper so the combo shows prose but round-trips the config token.</summary>
+    private sealed record AutoUpdateModeItem(string Value, string Display)
+    {
+        public static readonly AutoUpdateModeItem Auto =
+            new("auto", "Install automatically (recommended)");
+        public static readonly AutoUpdateModeItem Notify =
+            new("notify", "Notify me, install manually");
+        public static readonly AutoUpdateModeItem Disabled =
+            new("disabled", "Disabled");
+
+        public static AutoUpdateModeItem From(string? value) => value?.Trim().ToLowerInvariant() switch
+        {
+            "notify" => Notify,
+            "disabled" or "off" or "none" => Disabled,
+            _ => Auto,
+        };
+
+        public override string ToString() => Display;
+    }
 
     public SettingsForm(Config config)
     {
@@ -169,12 +189,18 @@ internal sealed class SettingsForm : Form
         var grid = NewGrid();
         var row = 0;
 
-        _autoUpdateCheck = new CheckBox
+        _autoUpdateMode = new ComboBox
         {
-            Text = "Check for updates on Valet startup",
-            AutoSize = true,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 280,
         };
-        AddRow(grid, ref row, string.Empty, _autoUpdateCheck);
+        _autoUpdateMode.Items.AddRange(new object[]
+        {
+            AutoUpdateModeItem.Auto,
+            AutoUpdateModeItem.Notify,
+            AutoUpdateModeItem.Disabled,
+        });
+        AddRow(grid, ref row, "Automatic updates:", _autoUpdateMode);
 
         _autoUpdateChannel = new ComboBox
         {
@@ -194,12 +220,15 @@ internal sealed class SettingsForm : Form
 
         var note = new Label
         {
-            Text = "Updates are pulled from GitHub Releases. When a new version is published, " +
-                   "Valet shows a toast notification — open this tab and click \"Check for updates now\" " +
-                   "to install. The installer needs admin rights, so Windows will show a UAC prompt " +
-                   "you'll need to approve.",
+            Text = "Updates are pulled from GitHub Releases and verified against the SHA256 in the " +
+                   "release notes. Valet checks on startup and every " +
+                   $"{Math.Clamp(_config.AutoUpdateIntervalHours, 1, 168)}h.\r\n\r\n" +
+                   "Automatic installs are held back while Kodi is playing something or a game is " +
+                   "running, and applied once the box is idle — installing closes Kodi and restarts " +
+                   "Valet. When Valet runs from its logon task it is already elevated, so no UAC " +
+                   "prompt appears; launched by hand, Windows will ask you to approve one.",
             AutoSize = false,
-            Height = 64,
+            Height = 108,
             ForeColor = SystemColors.GrayText,
         };
         grid.SetColumnSpan(note, 2);
@@ -392,7 +421,7 @@ internal sealed class SettingsForm : Form
         _httpPort.Value = ClampToRange(_config.HttpPort, _httpPort);
         _allowedCidr.Text = _config.AllowedCidr;
         _authToken.Text = _config.AuthToken;
-        _autoUpdateCheck.Checked = _config.AutoUpdateCheckOnStartup;
+        _autoUpdateMode.SelectedItem = AutoUpdateModeItem.From(_config.AutoUpdateMode);
         var idx = _autoUpdateChannel.Items.IndexOf(_config.AutoUpdateChannel);
         _autoUpdateChannel.SelectedIndex = idx >= 0 ? idx : 0;
     }
@@ -570,7 +599,11 @@ internal sealed class SettingsForm : Form
         _config.HttpPort = (int)_httpPort.Value;
         _config.AllowedCidr = cidr;
         _config.AuthToken = _authToken.Text.Trim();
-        _config.AutoUpdateCheckOnStartup = _autoUpdateCheck.Checked;
+        var mode = (_autoUpdateMode.SelectedItem as AutoUpdateModeItem) ?? AutoUpdateModeItem.Auto;
+        _config.AutoUpdateMode = mode.Value;
+        // Keep the legacy flag consistent so a downgrade to <0.1.8 doesn't resurrect checks the
+        // user just turned off.
+        _config.AutoUpdateCheckOnStartup = mode != AutoUpdateModeItem.Disabled;
         _config.AutoUpdateChannel = _autoUpdateChannel.SelectedItem?.ToString() ?? "stable";
 
         try { _config.Save(); }

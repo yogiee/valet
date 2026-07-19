@@ -11,10 +11,19 @@
 ; Output: dist\Valet-Setup-<version>.exe
 
 #define MyAppName      "Valet"
-#define MyAppVersion   "0.1.7"
 #define MyAppPublisher "Tandem Theory"
 #define MyAppExeName   "Valet.exe"
 #define PublishDir     "..\src\Valet\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish"
+
+; Version comes from the published exe, never hardcoded — it drifted from the csproj once and
+; produced a Valet-Setup-0.1.7.exe containing a 0.1.8 binary. Requires a publish to have run first,
+; which build.ps1 always does. (ProductVersion carries a SourceLink git SHA suffix, so we read
+; FileVersion "a.b.c.0" and drop the trailing field.)
+#if !FileExists(AddBackslash(PublishDir) + MyAppExeName)
+  #error Publish Valet.exe before compiling the installer — run .\build.ps1 from the repo root.
+#endif
+#define FullFileVersion GetVersionNumbersString(AddBackslash(PublishDir) + MyAppExeName)
+#define MyAppVersion    Copy(FullFileVersion, 1, RPos(".", FullFileVersion) - 1)
 
 [Setup]
 ; Stable per-app GUID — must never change across versions (used for upgrade detection).

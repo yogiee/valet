@@ -115,20 +115,39 @@ The `state` label in `/status` (`media` | `gaming` | `booting`) is derived from 
 - **Sleep:** kill Kodi gracefully — WM_CLOSE → 2 s timeout → force-kill.
 - **Wake:** after `wakeDelaySec`, reconcile; relaunches Kodi if BPM isn't up.
 - **Steam BPM handoff:** poll `EnumWindows` for a visible window owned by `steam.exe` whose title contains "Big Picture". When BPM appears → close Kodi. When BPM disappears → reconcile (relaunches Kodi).
-- **Graceful close:** WM_CLOSE to window class `Kodi` (Kodi 14+) or `XBMC` (older). If still alive after 5 s, `Process.Kill()`.
+- **Graceful close (v0.1.8):** three-stage — `Application.Quit` over JSON-RPC (lets Kodi flush its library DB), then WM_CLOSE to window class `Kodi` (Kodi 14+) / `XBMC` (older), then `Process.Kill()`. Total bounded by the caller's timeout.
 - **Single instance:** named mutex `Global\Valet.SingleInstance` (already wired in `Program.cs`).
 - **Browse pickers:** Kodi exe and Steam exe both have file pickers in Settings with auto-detected defaults:
   - Kodi: `%LOCALAPPDATA%\Programs\Kodi\kodi.exe`, then `C:\Program Files\Kodi\kodi.exe`.
   - Steam: `C:\Program Files (x86)\Steam\steam.exe`.
 
+**Focus management — reinstated in v0.1.8 (this reverses the original "dropped" call below).**
+
+Days of real use showed the original reasoning was wrong on one point. The OSD cannot draw over
+Kodi's *exclusive* fullscreen (DXGI takes the display; no ordinary window composites on top, and
+`uiAccess=true` wouldn't fix it either). Windowed-fullscreen Kodi works 100% of the time — but
+after wake-from-sleep it loses focus to the taskbar, so the remote is dead until someone reaches
+for a keyboard.
+
+So: **windowed-fullscreen is the supported Kodi display mode**, and Valet owns focus.
+
+- `Native/Foreground.cs` — `AttachThreadInput` foreground steal, *verified* by reading
+  `GetForegroundWindow()` back, retried for `focusRetrySec` (default 10 s). The retry is the load-
+  bearing part: after resume the shell reasserts itself for a second or two, so a single
+  fire-and-forget `SetForegroundWindow` loses the race. `SPI_SETFOREGROUNDLOCKTIMEOUT = 0` at startup.
+- Applied on lifecycle **edges only** (never a polling refocus loop — we don't fight the user):
+  launch → wait for window → focus; → GAMING → focus BPM; → MEDIA → minimize Steam → launch/focus Kodi.
+- On-demand via `POST /focuskodi` and tray → *Focus Kodi*.
+- Still **not** ported from KodiLauncher: per-app Focus Once / Focus Delay / Disable Focus /
+  Prevent Kodi Focus. Edge-triggered focus makes the per-app matrix unnecessary.
+
 **Explicitly dropped from KodiLauncher (do not port):**
 - Watchdog / auto-relaunch on crash — modern Kodi doesn't need it.
-- Focus management — Focus Once / Focus Delay / Disable Focus / Prevent Kodi Focus per-app. Passive BPM detection means we don't fight focus.
 - External players (4 slots) and external apps (3 groups × 3 slots) — both are Kodi-internal launcher concepts we don't reproduce.
 - Shell replacement, MetroUI start, Confluence skin shutdown button.
 - Portable Mode flag, iMON / XBMConiMON paths (legacy IR remote tooling).
 
-**Config knobs:** `kodiPath`, `steamPath`, `launchOnStartup`, `bootDelaySec`, `wakeDelaySec`.
+**Config knobs:** `kodiPath`, `steamPath`, `launchOnStartup`, `bootDelaySec`, `wakeDelaySec`, `focusRetrySec`, `kodiWindowWaitSec`, `minimizeSteamOnGameExit`.
 
 ### 4.2 Remote power + status server (replaces RemoteShutdown)
 
@@ -185,6 +204,7 @@ Config knobs:
 | POST | `/sleep/cancel` | token | Cancel pending delayed sleep | `200 {"cancelled":true}` |
 | POST | `/notify` | token | Show Windows Toast | `200 {"shown":true}` |
 | POST | `/volume` | token | Show volume OSD overlay | `200 {"shown":true}` |
+| POST/GET | `/focuskodi` | token | Bring Kodi to the foreground | `200 {"focused":true,...}` / `409` if it didn't take |
 
 **`GET /status` body:**
 ```json
@@ -356,7 +376,7 @@ Valet/
   WORKSPACE/                    # gitignored — KodiLauncher + remote-shutdown-pc clones for triage
 ```
 
-Changes vs original spec §8: dropped `Kodi/Watchdog.cs` and `Kodi/ForegroundManager.cs`; added `Kodi/SteamWatcher.cs` and `Notify/Toast.cs`.
+Changes vs original spec §8: dropped `Kodi/Watchdog.cs`; added `Kodi/SteamWatcher.cs` and `Notify/Toast.cs`. `Kodi/ForegroundManager.cs` was dropped in v1 and reinstated in v0.1.8 as `Native/Foreground.cs` — see the focus-management note above.
 
 ---
 
@@ -441,6 +461,10 @@ New-NetFirewallRule -DisplayName "Valet HTTP 5009" -Direction Inbound `
 5. ✅ `App/SettingsForm.cs` + `App/AutostartTask.cs` + tray "Settings…" entry — all knobs editable. Autostart task install needs admin elevation (handled gracefully — config saves, schtasks warning surfaces if not elevated); installer will register the task at install time on `igomedia`.
 6. 🟡 `installer/Valet.iss` + `build.ps1` — script written, Release publish verified. Compile-to-installer-EXE pending Inno Setup install (`winget install --id JRSoftware.InnoSetup`).
 7. ✅ **Auto Update client** — `Update/UpdateChecker.cs` + startup hook + Settings "Check now" button. Smoke-tested no-releases path. Full update cycle (download + silent install) needs an actual GitHub Release with an installer asset to validate.
+   - **v0.1.8:** added `Update/UpdateService.cs` — the *policy* layer (the checker was always the mechanism). Three-way `autoUpdateMode` (`auto` | `notify` | `disabled`, default `auto`), a recurring check every `autoUpdateIntervalHours` (default 24) rather than startup-only, and unattended install.
+   - Modelled on WallP's `UpdaterService`, but **deliberately not its machinery.** WallP uses NetSparkle + a signed Sparkle appcast, and installs by extracting a zip over its install dir with `tar --strip-components=1` — which only works because WallP publishes framework-dependent *multi-file*. Valet publishes a **single-file self-contained exe that is locked while running**, so in-place extraction is impossible; the Inno silent-install + self-exit + installer-relaunch path already in `UpdateChecker` is the correct mechanism here, and it costs no NuGet dependency.
+   - **Busy-deferral is the one place Valet goes beyond WallP** (which has none, and can relaunch mid-sync). Installing closes Kodi, so `auto` mode defers whenever `state == Gaming` or Kodi reports `playing_video` / `playing_audio`, retrying every 15 min. An `unknown` RPC result counts as busy — never gamble on interrupting playback.
+   - Elevation: under the logon task Valet runs `/RL HIGHEST`, so the child installer inherits elevation and installs with no UAC prompt. Hand-launched, it will prompt.
 8. ✅ **OSD module + `POST /volume`** — transparent click-through WPF overlay with rounded dark Win11-style flyout, fade-in/out, animated bar fill, configurable position/scale/timeout. HA migration off `script.securitycam` is now possible: swap the `kodi.call_method` action in `Automations/Kodi-AVR-Volume-OSD.yaml` for a `rest_command` POST to `/volume`.
 3. `Kodi/KodiController.cs` + `Kodi/PowerEvents.cs` + `Kodi/SteamWatcher.cs` + `Kodi/LifecycleStateMachine.cs` — boot → reconcile → sleep/wake → BPM handoff. Decommission KodiLauncher.
 4. `/status activity` — wire Kodi JSON-RPC client once lifecycle state populates `state` and `foreground`.

@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using Valet.App;
 using Valet.Kodi;
 using Valet.Logging;
+using Valet.Native;
 using Valet.Notify;
 using Valet.Osd;
 using Valet.Power;
@@ -30,6 +31,9 @@ internal static class Program
         var config = Config.Load();
         Log.Info($"Config loaded from {Config.ConfigPath} (port={config.HttpPort}, cidr={config.AllowedCidr})");
 
+        // Without this, Windows refuses our SetForegroundWindow calls outright.
+        Foreground.DisableLockTimeout();
+
         var power = new PowerActions();
 
         var kodi = new KodiController(() => config.KodiPath);
@@ -40,60 +44,36 @@ internal static class Program
         using var kodiRpc = new KodiJsonRpc(config);
         using var osd = new OsdController(config);
 
+        // Prefer Application.Quit over WM_CLOSE when shutting Kodi down.
+        kodi.RpcQuit = kodiRpc.TryQuit;
+        // Any Valet-initiated suspend closes Kodi cleanly first; if the suspend then doesn't
+        // happen, bring Kodi back rather than leaving the box awake with nothing on screen.
+        power.BeforeSuspend = lifecycle.PrepareForSleep;
+        power.SuspendAborted = lifecycle.AbortSleepPrep;
+
         var auth = new Auth(config.AuthToken, config.AllowedCidr);
         var endpoints = new Endpoints(power, lifecycle, kodiRpc, osd, steamGame);
 
         using var server = new HttpServer(config.HttpPort, endpoints, auth);
         server.Start();
 
-        if (config.AutoUpdateCheckOnStartup)
+        // "Busy" = anything a user would be annoyed to have interrupted by a Kodi restart.
+        using var updates = new UpdateService(config, async () =>
         {
-            _ = Task.Run(() => StartupUpdateCheckAsync(config));
-        }
+            if (lifecycle.State == LifecycleState.Gaming) return true;
+            if (!lifecycle.IsKodiRunning) return false;
+            var (activity, _) = await kodiRpc.ProbeActivityAsync().ConfigureAwait(false);
+            // "unknown" means Kodi's RPC didn't answer — don't gamble, treat it as in use.
+            return activity is "playing_video" or "playing_audio" or "unknown";
+        });
+        updates.Start();
 
-        using var tray = new TrayApplication(config, power, kodi);
+        using var tray = new TrayApplication(config, power, kodi, lifecycle);
         Application.Run(tray.MessageLoopContext);
 
+        Foreground.RestoreLockTimeout();
         Log.Info("Valet stopping");
         return 0;
     }
 
-    private static async Task StartupUpdateCheckAsync(Config config)
-    {
-        try
-        {
-            // Give the rest of startup time to settle, and avoid hammering GitHub at exactly logon time.
-            await Task.Delay(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
-
-            using var checker = new UpdateChecker(config);
-            var result = await checker.CheckAsync().ConfigureAwait(false);
-
-            switch (result.Status)
-            {
-                case UpdateStatus.Available:
-                    Log.Info($"Update available: {result.LatestTag} (current {result.CurrentVersion}); notifying user");
-                    Toast.Show(
-                        $"Valet update available: {result.LatestTag}",
-                        "Right-click the tray icon → Settings → Auto Update → Check for updates now to install.",
-                        scenario: "reminder");
-                    break;
-
-                case UpdateStatus.UpToDate:
-                    Log.Info($"Up to date ({result.CurrentVersion} == {result.LatestTag})");
-                    break;
-
-                case UpdateStatus.NoReleases:
-                    Log.Info("No releases on GitHub yet — auto-update inactive");
-                    break;
-
-                case UpdateStatus.Error:
-                    Log.Warn($"Startup update check error: {result.ErrorMessage}");
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("StartupUpdateCheck", ex);
-        }
-    }
 }

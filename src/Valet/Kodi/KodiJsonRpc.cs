@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -82,6 +83,44 @@ internal sealed class KodiJsonRpc : IDisposable
         {
             Log.Error("Kodi JSON-RPC probe", ex);
             return ("unknown", null);
+        }
+    }
+
+    /// <summary>
+    /// Asks Kodi to quit cleanly. Returns true if the request most likely reached Kodi — it may
+    /// take several seconds to actually exit, so callers must still poll for process exit.
+    /// </summary>
+    /// <remarks>
+    /// The distinction that matters here is "never delivered" vs "delivered but unconfirmed".
+    /// Kodi routinely tears the connection down mid-quit instead of replying, and our 500 ms
+    /// client timeout can trip while it shuts down — both look like failures but mean the quit
+    /// landed. Reporting those as false made the caller skip its wait and force-kill Kodi while it
+    /// was still flushing its library DB, which is the corruption this path exists to avoid.
+    /// </remarks>
+    public bool TryQuit()
+    {
+        try
+        {
+            CallAsync("Application.Quit", null).GetAwaiter().GetResult();
+            return true;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is not null)
+        {
+            // Kodi answered at the HTTP layer and refused — e.g. 401 because remote control is
+            // off or credentials are wrong. Definitively not delivered.
+            Log.Info($"Kodi JSON-RPC quit rejected ({(int)ex.StatusCode.Value}): {ex.Message}");
+            return false;
+        }
+        catch (HttpRequestException ex) when (ex.InnerException is SocketException)
+        {
+            // Never got a connection — RPC disabled, wrong port, Kodi already gone.
+            Log.Info($"Kodi JSON-RPC unreachable, quit not delivered: {ex.Message}");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Kodi JSON-RPC quit unconfirmed but likely delivered: {ex.Message}");
+            return true;
         }
     }
 
