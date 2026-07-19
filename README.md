@@ -5,7 +5,7 @@
 <h1 align="center">Valet</h1>
 
 <p align="center">
-  A focused Windows 11 tray companion for HTPCs — launches Kodi, hands off to Steam Big Picture, answers Home Assistant on the LAN, and surfaces HA toasts on the TV.
+  A focused Windows 11 tray companion for HTPCs — launches Kodi and keeps it in front, hands off to Steam Big Picture, answers Home Assistant on the LAN, and surfaces HA toasts and AVR volume on the TV.
 </p>
 
 <p align="center">
@@ -19,9 +19,10 @@
 
 ## What it does
 
-Valet runs as a single tray icon and consolidates three responsibilities that previously needed three separate tools, plus one new capability:
+Valet runs as a single tray icon, consolidating three responsibilities that previously needed three separate tools — and adding a couple the old ones never had:
 
-- **Kodi launcher.** Launches Kodi at logon (with optional boot delay), kills it cleanly when the system suspends, relaunches it on resume (with optional wake delay). Detects **Steam Big Picture** appearing on screen and gracefully closes Kodi to free GPU/RAM; relaunches Kodi when Big Picture exits.
+- **Kodi launcher.** Launches Kodi at logon (with optional boot delay), shuts it down cleanly before the system suspends, relaunches it on resume (with optional wake delay). Detects **Steam Big Picture** appearing on screen and gracefully closes Kodi to free GPU/RAM; relaunches Kodi when Big Picture exits. Shutdown is graceful in three stages — `Application.Quit` over JSON-RPC (so Kodi flushes its library DB), then `WM_CLOSE`, then kill.
+- **Focus management.** Kodi is brought to the foreground after launch, after wake-from-sleep, and after a game exits — so a windowed-fullscreen Kodi never ends up stuck behind the taskbar with the remote unresponsive. See [Kodi display mode](#kodi-display-mode-important-for-the-osd).
 - **Remote power + status server.** A small HTTP server on port `5009` (LAN only, token-guarded) exposes `/sleep`, `/sleep/cancel`, `/status`, `/version`, `/notify`, `/volume`, and `/focuskodi`. Root `/` is a token-free health check — *safe* by default, unlike its predecessor.
 - **Toast pass-through.** `POST /notify` from HA renders as a Windows Toast in the Action Center — visible regardless of which app is currently foreground.
 - **AVR Volume OSD** — transparent click-through overlay rendering AVR volume changes pushed by HA, working over windowed-fullscreen Kodi and borderless games. Position / scale / timeout configurable. (See [Kodi display mode](#kodi-display-mode-important-for-the-osd) — exclusive fullscreen can't be drawn over.)
@@ -31,8 +32,27 @@ Valet runs as a single tray icon and consolidates three responsibilities that pr
 1. Download the latest `Valet-Setup-x.y.z.exe` from [Releases](https://github.com/yogiee/valet/releases).
 2. Run as administrator. The installer registers a logon task (highest privileges), opens an inbound firewall rule for TCP 5009 (Private profile, LAN only), and reserves the HTTP URL ACL.
 3. Right-click the **Valet** tray icon → **Settings…** to point at your `kodi.exe` and `steam.exe`, and adjust the allowed CIDR for your LAN.
+4. Set Kodi's display mode to **Full screen window** — see [Kodi display mode](#kodi-display-mode-important-for-the-osd) for why this matters.
 
-Auto-update polls GitHub Releases on startup. When a new version is available, Valet shows a Windows toast — open **Settings → Auto Update → Check for updates now** to install. (User-triggered so you're present to approve the Windows UAC prompt the installer raises.)
+Valet keeps itself up to date from GitHub Releases — installing unattended once the box is idle. See [Auto-update](#auto-update) to change or disable that.
+
+## HTTP API
+
+All state-changing routes need the token — either an `X-Auth-Token` header or a `/<token>/<action>`
+path prefix — and are restricted to `allowedCidr` (default `192.168.69.0/24`).
+
+| Method | Path | Auth | Does |
+|---|---|---|---|
+| GET | `/` | none | Health check. Read-only by design — never triggers an action |
+| GET | `/status` | none | Lifecycle state, Kodi activity, foreground app (see below) |
+| GET | `/version` | none | Running build |
+| POST/GET | `/sleep` (alias `/suspend`) | token | Close Kodi cleanly, then suspend. `?delay=N` for a countdown |
+| POST | `/sleep/cancel` | token | Cancel a pending delayed sleep |
+| POST | `/notify` | token | Render a Windows Toast |
+| POST | `/volume` | token | Show the volume OSD |
+| POST/GET | `/focuskodi` | token | Bring Kodi to the foreground. `409` if it didn't take |
+
+`/suspend` exists so the pre-Valet Home Assistant wiring keeps working unchanged.
 
 ## Home Assistant wiring
 
@@ -57,6 +77,13 @@ rest_command:
     #   logo   — small circular icon on the side (best for square app icons)
     #   inline — full image, only visible in the Notifications Center expanded view (default)
     payload: '{"title":"{{ title }}","body":"{{ message }}","icon":"info","image":"{{ image | default(none) }}","imagePlacement":"hero"}'
+
+  # Bring Kodi to the front — bind to a remote button so you never need the keyboard.
+  htpc_focus_kodi:
+    url: "http://igomedia.local:5009/focuskodi"
+    method: POST
+    headers:
+      X-Auth-Token: !secret valet_token
 
   # Volume OSD — driven by an HA automation on the AVR. RX-V685 example:
   htpc_volume_osd:
@@ -117,7 +144,8 @@ sensor:
   "activityDetail": { "title": "...", "type": "movie" },
   "foreground": "kodi",                   // kodi | steam | desktop | other
   "uptimeSec": 12873,
-  "sleepPendingSec": null
+  "sleepPendingSec": null,                // seconds left on a delayed /sleep, else null
+  "lastVolume": { "level": 42, "label": "-38.5", "muted": false }
 }
 ```
 
