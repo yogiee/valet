@@ -173,7 +173,7 @@ internal sealed class UpdateService : IDisposable
             $"Valet update available: {result.LatestTag}",
             Mode == UpdateMode.Auto
                 ? "Will install automatically once playback stops."
-                : "Right-click the tray icon → Settings → Auto Update → Check for updates now to install.",
+                : "Right-click the tray icon → Settings → Updates → Check now to install.",
             scenario: "reminder");
     }
 

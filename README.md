@@ -26,6 +26,7 @@ Valet runs as a single tray icon, consolidating three responsibilities that prev
 - **Remote power + status server.** A small HTTP server on port `5009` (LAN only, token-guarded) exposes `/sleep`, `/sleep/cancel`, `/status`, `/version`, `/notify`, `/volume`, `/launch` (`/launch/kodi`, `/launch/steam`), and `/focus` (`/focus/kodi`, `/focus/steam`). Root `/` is a token-free health check — *safe* by default, unlike its predecessor.
 - **Toast pass-through.** `POST /notify` from HA renders as a Windows Toast in the Action Center — visible regardless of which app is currently foreground.
 - **AVR Volume OSD** — transparent click-through overlay rendering AVR volume changes pushed by HA, working over windowed-fullscreen Kodi and borderless games. Position / scale / timeout configurable. (See [Kodi display mode](#kodi-display-mode-important-for-the-osd) — exclusive fullscreen can't be drawn over.)
+- **Fluent settings window.** A native Windows 11 settings UI (Mica, left-hand navigation) with pages for **General** (Kodi/Steam paths, launch-at-logon, game handoff, startup timing), **Server**, **On-screen display**, **Updates**, and **About**. Every knob is editable here — no hand-editing `config.json` — and changes apply as you make them.
 
 ## Install
 
@@ -195,7 +196,7 @@ the Inno installer in silent mode, and Valet relaunches itself.
 | `autoUpdateMode` | Behavior |
 |---|---|
 | `auto` *(default)* | Downloads and installs unattended, once the box is idle |
-| `notify` | Toasts when a new version exists; you install from Settings → Auto Update |
+| `notify` | Toasts when a new version exists; you install from Settings → Updates |
 | `disabled` | No background checks. The manual "Check for updates now" button still works |
 
 | Key | Default | Notes |
@@ -214,7 +215,7 @@ UAC prompt. Launched by hand it isn't, and Windows will ask you to approve one.
 
 ## Volume OSD tuning
 
-The OSD knobs live in `%APPDATA%\Valet\config.json`:
+The OSD knobs are editable in **Settings → On-screen display** (with a live preview button), or directly in `%APPDATA%\Valet\config.json`:
 
 | Key | Default | Notes |
 |---|---|---|
@@ -235,7 +236,7 @@ Requirements: [.NET 10 SDK](https://dotnet.microsoft.com/download), [Inno Setup 
 ```
 
 Output:
-- `src\Valet\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\Valet.exe` — self-contained single-file (~78 MB)
+- `src\Valet\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\Valet.exe` — self-contained single-file (~81 MB)
 - `dist\Valet-Setup-<version>.exe` — installer, if Inno Setup is present
 
 Architecture, module specs, HTTP API, and configuration schema live in [`DESIGN.md`](DESIGN.md).
