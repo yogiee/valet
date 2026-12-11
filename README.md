@@ -90,6 +90,32 @@ rest_command:
     headers:
       X-Auth-Token: !secret valet_token
 
+  # Launch apps on demand — bind to dashboard buttons or remote keys. (new in 0.2.0)
+  htpc_launch_kodi:
+    url: "http://igomedia.local:5009/launch/kodi"
+    method: POST
+    headers:
+      X-Auth-Token: !secret valet_token
+
+  htpc_launch_steam:                                    # Steam Big Picture
+    url: "http://igomedia.local:5009/launch/steam"
+    method: POST
+    headers:
+      X-Auth-Token: !secret valet_token
+
+  # Focus whatever should be on screen — Big Picture while gaming, else Kodi. (new in 0.2.0)
+  htpc_focus:
+    url: "http://igomedia.local:5009/focus"
+    method: POST
+    headers:
+      X-Auth-Token: !secret valet_token
+
+  htpc_focus_steam:
+    url: "http://igomedia.local:5009/focus/steam"
+    method: POST
+    headers:
+      X-Auth-Token: !secret valet_token
+
   # Volume OSD — driven by an HA automation on the AVR. RX-V685 example:
   htpc_volume_osd:
     url: "http://igomedia.local:5009/volume"
@@ -136,6 +162,27 @@ sensor:
     json_attributes_path: "$"
     json_attributes: ["state", "kodiRunning", "foreground", "activityDetail"]
     scan_interval: 15
+
+# A friendly one-line "now showing" for the dashboard, derived from the sensor above.
+# state = the title (movie/show/track or game name); attribute 'kind' = media | game | none.
+template:
+  - sensor:
+      - name: HTPC Now Showing
+        icon: mdi:television-play
+        state: >-
+          {% set a = states('sensor.htpc_activity') %}
+          {% set d = state_attr('sensor.htpc_activity', 'activityDetail') %}
+          {% if a in ['playing_video', 'playing_audio'] and d %}{{ d.title }}
+          {% elif a == 'gaming' and d and d.title %}{{ d.title }}
+          {% elif a == 'gaming' %}Steam Big Picture
+          {% elif a == 'idle' %}Idle
+          {% else %}{{ a }}{% endif %}
+        attributes:
+          kind: >-
+            {% set a = states('sensor.htpc_activity') %}
+            {% if a == 'gaming' %}game
+            {% elif a in ['playing_video', 'playing_audio'] %}media
+            {% else %}none{% endif %}
 ```
 
 `/status` returns:
@@ -146,7 +193,7 @@ sensor:
   "state": "media",                       // media | gaming | booting
   "kodiRunning": true,
   "activity": "playing_video",            // idle | playing_video | playing_audio | gaming | unknown
-  "activityDetail": { "title": "...", "type": "movie" },
+  "activityDetail": { "title": "...", "type": "movie", "source": "kodi" },
   "foreground": "kodi",                   // kodi | steam | desktop | other
   "uptimeSec": 12873,
   "sleepPendingSec": null,                // seconds left on a delayed /sleep, else null
@@ -154,7 +201,15 @@ sensor:
 }
 ```
 
-`activity` other than `gaming` is pulled from Kodi's JSON-RPC (`http://localhost:8080/jsonrpc`). Enable it in **Kodi → Settings → Services → Control → "Allow remote control via HTTP"**.
+`activity` other than `gaming` is pulled from Kodi's JSON-RPC (`http://localhost:8080/jsonrpc`) — enable it in **Kodi → Settings → Services → Control → "Allow remote control via HTTP"**. While gaming, `activityDetail` carries the Steam title instead (name resolved from Steam's public store API):
+
+```json
+"state": "gaming",
+"activity": "gaming",
+"activityDetail": { "title": "Hades", "type": "game", "source": "steam", "appId": 1145360 }
+```
+
+Big Picture open with no game running yet reports `state`/`activity` = `gaming` with `activityDetail: null`. Each `activityDetail` includes a `source` (`kodi` or `steam`), so a dashboard can label where the title came from.
 
 ## Kodi display mode (important for the OSD)
 
