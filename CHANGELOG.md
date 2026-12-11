@@ -3,7 +3,7 @@
 All notable changes to Valet. This project uses simple `0.x.y` versioning; releases live on
 [GitHub Releases](https://github.com/yogiee/valet/releases).
 
-## [0.2.0] — unreleased
+## [0.2.0] — 2026-12-12
 
 Biggest batch since the OSD landed: a brand-new settings experience, a real fix for the Steam
 Big Picture handoff, and new HTTP endpoints for launching and focusing apps.

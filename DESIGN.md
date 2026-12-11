@@ -478,10 +478,11 @@ Unreleased on `main` (the batch after v0.1.8):
 - **Steam Big Picture detection fixed** — `steamwebhelper.exe` ownership (§11 #1), a configurable `gamingExitGraceSec` (3–10 s, default 3) exit grace, and a diagnostic window dump.
 - **New HTTP endpoints** — `/launch` (`/launch/kodi`, `/launch/steam`) and `/focus` (`/focus/kodi`, `/focus/steam`); `/focuskodi` kept as a deprecated alias. Clean `409 not_configured` / `not_running`.
 
-**Still pending to ship 0.2.0:**
-1. `igomedia` validation — real BPM handoff + title confirmation via the diagnostic log; `/launch` + `/focus` against real Kodi/Steam; wake → relaunch; `/sleep` under the logon task; HA reaching `:5009`; OSD over borderless games; the Mica settings window taking foreground over fullscreen Kodi; Kodi JSON-RPC + install path (§11 #2/#3).
-2. Compile the installer (Inno Setup 6 on the build box) and cut the GitHub release with the SHA256 in the body.
-3. `igomedia` cutover — uninstall RemoteShutdown (frees 5009), disable KodiLauncher autostart, revert the modded `script.securitycam` `mode:volume` addon once the OS OSD is confirmed.
+**Shipped as v0.2.0 (2026-12-12)** — tag `v0.2.0` at `b382102`; `Valet-Setup-0.2.0.exe` uploaded to the GitHub release; `/releases/latest` resolves to it (stable channel). The Steam Big Picture handoff was confirmed on `igomedia` (Big Picture held, Kodi relaunched after the grace) before cutting.
+
+Post-release follow-ups:
+1. `igomedia` cutover — uninstall RemoteShutdown (frees 5009), disable KodiLauncher autostart, revert the modded `script.securitycam` `mode:volume` addon once the OS OSD is confirmed.
+2. Confirm the remaining behaviors in normal use: wake → Kodi relaunch/refocus, `/sleep` under the logon task, HA reaching `:5009`, OSD over borderless games, the Mica settings window taking foreground over fullscreen Kodi, Kodi JSON-RPC + install path (§11 #2/#3).
 
 ### Deferred (not blocking 0.2.0)
 
