@@ -11,6 +11,25 @@ internal enum LifecycleState
     Gaming,
 }
 
+/// <summary>Outcome of an on-demand launch/focus action (tray or HTTP), for a clean caller reply.</summary>
+internal enum ActionOutcome
+{
+    Ok,
+    NotConfigured, // no kodi.exe / steam.exe to launch
+    NotRunning,    // nothing to focus
+    Failed,        // launch or focus attempt didn't take
+}
+
+internal readonly record struct ActionResult(ActionOutcome Outcome)
+{
+    public bool Ok => Outcome == ActionOutcome.Ok;
+
+    public static readonly ActionResult Success = new(ActionOutcome.Ok);
+    public static readonly ActionResult NotConfigured = new(ActionOutcome.NotConfigured);
+    public static readonly ActionResult NotRunning = new(ActionOutcome.NotRunning);
+    public static readonly ActionResult Failed = new(ActionOutcome.Failed);
+}
+
 internal sealed class LifecycleStateMachine : IDisposable
 {
     private readonly Config _config;
@@ -22,8 +41,14 @@ internal sealed class LifecycleStateMachine : IDisposable
     private readonly object _sync = new();
     private readonly SemaphoreSlim _focusGate = new(1, 1);
 
+    // Big Picture can briefly vanish during a game's launch/exit. Require "not gaming" to persist
+    // this long before GAMING→MEDIA relaunches Kodi, so a transient gap can't bounce to Kodi while
+    // the user is still sitting in Big Picture between games.
+    private static readonly TimeSpan GamingExitGrace = TimeSpan.FromSeconds(3);
+
     private LifecycleState _state = LifecycleState.Booting;
     private DateTime _readyAtUtc;
+    private DateTime? _notGamingSinceUtc;
     private volatile bool _disposed;
     private volatile bool _suspending;
     private int _tickBusy;
@@ -104,23 +129,72 @@ internal sealed class LifecycleStateMachine : IDisposable
         Log.Info("Sleep aborted after Kodi was closed → re-entering BOOTING to bring it back");
     }
 
-    /// <summary>Brings Kodi to the foreground on demand (tray item / POST /focuskodi). Blocking.</summary>
-    public bool FocusKodi()
-    {
-        if (!_kodi.IsRunning())
-        {
-            Log.Info("FocusKodi: Kodi not running");
-            return false;
-        }
+    /// <summary>Brings Kodi to the foreground on demand (tray item). Blocking.</summary>
+    public bool FocusKodi() => FocusKodiAction().Ok;
 
-        // Serialized against the tick's own focus work — two threads racing the foreground just
-        // fight each other. Bail rather than queue if one is already in progress.
-        if (!_focusGate.Wait(0))
+    // ---- On-demand launch / focus actions (tray + HTTP /launch, /focus) ----
+
+    /// <summary>Launches (if needed) and focuses Kodi. <see cref="ActionOutcome.NotConfigured"/> when no kodi.exe exists.</summary>
+    public ActionResult LaunchKodi()
+    {
+        if (_kodi.ResolveExecutable() is null)
         {
-            Log.Info("FocusKodi: another focus attempt already running");
+            Log.Info("LaunchKodi: no kodi.exe configured or auto-detected");
+            return ActionResult.NotConfigured;
+        }
+        return WithFocusGate(() => _kodi.LaunchAndFocus(WindowWait, FocusTimeout, ShouldAbort))
+            ? ActionResult.Success : ActionResult.Failed;
+    }
+
+    /// <summary>Launches Steam Big Picture. The tick reconciles to GAMING (and focuses BPM) on the next pass.</summary>
+    public ActionResult LaunchSteam()
+    {
+        if (SteamLauncher.ResolveExecutable(_config.SteamPath) is null)
+        {
+            Log.Info("LaunchSteam: no steam.exe configured or auto-detected");
+            return ActionResult.NotConfigured;
+        }
+        return SteamLauncher.LaunchBigPicture(_config.SteamPath)
+            ? ActionResult.Success : ActionResult.Failed;
+    }
+
+    /// <summary>Focuses Kodi. <see cref="ActionOutcome.NotRunning"/> when Kodi isn't running.</summary>
+    public ActionResult FocusKodiAction()
+    {
+        if (!_kodi.IsRunning()) return ActionResult.NotRunning;
+        return WithFocusGate(() => _kodi.Focus(FocusTimeout, ShouldAbort))
+            ? ActionResult.Success : ActionResult.Failed;
+    }
+
+    /// <summary>Focuses Steam Big Picture. <see cref="ActionOutcome.NotRunning"/> when its window isn't present.</summary>
+    public ActionResult FocusSteam()
+    {
+        if (_steam.BigPictureWindow == IntPtr.Zero) return ActionResult.NotRunning;
+        return WithFocusGate(() => Foreground.ActivateWithRetry(
+            () => _steam.BigPictureWindow, FocusTimeout, "Steam Big Picture", ShouldAbort))
+            ? ActionResult.Success : ActionResult.Failed;
+    }
+
+    /// <summary>Focuses whatever surface should be on screen: Big Picture while gaming, else Kodi.</summary>
+    public ActionResult FocusActive() =>
+        ActiveSurface() == "steam" ? FocusSteam() : FocusKodiAction();
+
+    /// <summary>Which surface should currently be on screen: "steam" while gaming, else "kodi".</summary>
+    public string ActiveSurface() =>
+        State == LifecycleState.Gaming || _steam.IsBigPictureActive ? "steam" : "kodi";
+
+    /// <summary>
+    /// Runs a focus/launch attempt under the shared gate, waiting (up to the focus timeout) for an
+    /// in-flight tick focus to finish rather than skipping — an explicit user action should land.
+    /// </summary>
+    private bool WithFocusGate(Func<bool> attempt)
+    {
+        if (!_focusGate.Wait(FocusTimeout))
+        {
+            Log.Info("Action: focus gate busy — gave up");
             return false;
         }
-        try { return _kodi.Focus(FocusTimeout, ShouldAbort); }
+        try { return attempt(); }
         finally { _focusGate.Release(); }
     }
 
@@ -173,6 +247,7 @@ internal sealed class LifecycleStateMachine : IDisposable
         bool launchKodi = false;
         bool closeKodi = false;
         bool bpm;
+        bool graceJustStarted = false;
         string transitionReason = "";
 
         lock (_sync)
@@ -191,6 +266,10 @@ internal sealed class LifecycleStateMachine : IDisposable
                 _             => "",
             };
 
+            // Any gaming signal resets the exit grace timer — only an uninterrupted "not gaming"
+            // stretch should count down toward relaunching Kodi.
+            if (gaming) _notGamingSinceUtc = null;
+
             if (previous == LifecycleState.Booting)
             {
                 if (gaming) { next = LifecycleState.Gaming; closeKodi = true; transitionReason = $"boot/{gamingReason}"; }
@@ -202,7 +281,22 @@ internal sealed class LifecycleStateMachine : IDisposable
             }
             else if (previous == LifecycleState.Gaming && !gaming)
             {
-                next = LifecycleState.Media; launchKodi = true; transitionReason = "Steam gaming ended";
+                // Hold GAMING until "not gaming" has persisted for GamingExitGrace — guards against
+                // Big Picture's window briefly disappearing as a game launches or exits.
+                if (_notGamingSinceUtc is null)
+                {
+                    _notGamingSinceUtc = DateTime.UtcNow;
+                    graceJustStarted = true;
+                    next = previous;
+                }
+                else if (DateTime.UtcNow - _notGamingSinceUtc.Value >= GamingExitGrace)
+                {
+                    next = LifecycleState.Media; launchKodi = true; transitionReason = "Steam gaming ended";
+                }
+                else
+                {
+                    next = previous;
+                }
             }
             else
             {
@@ -211,6 +305,9 @@ internal sealed class LifecycleStateMachine : IDisposable
 
             _state = next;
         }
+
+        if (graceJustStarted)
+            Log.Info($"Gaming signals cleared — holding GAMING up to {GamingExitGrace.TotalSeconds:F0}s before relaunching Kodi");
 
         if (next == previous) return;
 

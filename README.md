@@ -23,7 +23,7 @@ Valet runs as a single tray icon, consolidating three responsibilities that prev
 
 - **Kodi launcher.** Launches Kodi at logon (with optional boot delay), shuts it down cleanly before the system suspends, relaunches it on resume (with optional wake delay). Detects **Steam Big Picture** appearing on screen and gracefully closes Kodi to free GPU/RAM; relaunches Kodi when Big Picture exits. Shutdown is graceful in three stages — `Application.Quit` over JSON-RPC (so Kodi flushes its library DB), then `WM_CLOSE`, then kill.
 - **Focus management.** Kodi is brought to the foreground after launch, after wake-from-sleep, and after a game exits — so a windowed-fullscreen Kodi never ends up stuck behind the taskbar with the remote unresponsive. See [Kodi display mode](#kodi-display-mode-important-for-the-osd).
-- **Remote power + status server.** A small HTTP server on port `5009` (LAN only, token-guarded) exposes `/sleep`, `/sleep/cancel`, `/status`, `/version`, `/notify`, `/volume`, and `/focuskodi`. Root `/` is a token-free health check — *safe* by default, unlike its predecessor.
+- **Remote power + status server.** A small HTTP server on port `5009` (LAN only, token-guarded) exposes `/sleep`, `/sleep/cancel`, `/status`, `/version`, `/notify`, `/volume`, `/launch` (`/launch/kodi`, `/launch/steam`), and `/focus` (`/focus/kodi`, `/focus/steam`). Root `/` is a token-free health check — *safe* by default, unlike its predecessor.
 - **Toast pass-through.** `POST /notify` from HA renders as a Windows Toast in the Action Center — visible regardless of which app is currently foreground.
 - **AVR Volume OSD** — transparent click-through overlay rendering AVR volume changes pushed by HA, working over windowed-fullscreen Kodi and borderless games. Position / scale / timeout configurable. (See [Kodi display mode](#kodi-display-mode-important-for-the-osd) — exclusive fullscreen can't be drawn over.)
 
@@ -50,9 +50,13 @@ path prefix — and are restricted to `allowedCidr` (default `192.168.69.0/24`).
 | POST | `/sleep/cancel` | token | Cancel a pending delayed sleep |
 | POST | `/notify` | token | Render a Windows Toast |
 | POST | `/volume` | token | Show the volume OSD |
-| POST/GET | `/focuskodi` | token | Bring Kodi to the foreground. `409` if it didn't take |
+| POST/GET | `/launch` · `/launch/kodi` | token | Launch + focus Kodi. `409 not_configured` if no `kodi.exe` is set/found |
+| POST/GET | `/launch/steam` | token | Launch Steam Big Picture. `409 not_configured` if no `steam.exe` is set/found |
+| POST/GET | `/focus` | token | Focus the active surface — Big Picture while gaming, else Kodi |
+| POST/GET | `/focus/kodi` | token | Bring Kodi to the foreground. `409 not_running` if it isn't up |
+| POST/GET | `/focus/steam` | token | Bring Steam Big Picture to the foreground. `409 not_running` if it isn't up |
 
-`/suspend` exists so the pre-Valet Home Assistant wiring keeps working unchanged.
+`/suspend` exists so the pre-Valet Home Assistant wiring keeps working unchanged. `/focuskodi` is kept as a deprecated alias for `/focus/kodi` for the same reason.
 
 ## Home Assistant wiring
 
@@ -80,7 +84,7 @@ rest_command:
 
   # Bring Kodi to the front — bind to a remote button so you never need the keyboard.
   htpc_focus_kodi:
-    url: "http://igomedia.local:5009/focuskodi"
+    url: "http://igomedia.local:5009/focus/kodi"
     method: POST
     headers:
       X-Auth-Token: !secret valet_token
@@ -169,8 +173,8 @@ sits behind the taskbar.
 | Kodi launch | Waits for Kodi's window to actually appear, then focuses it |
 | Wake from sleep | Forces MEDIA state and re-focuses Kodi, retrying for `focusRetrySec` |
 | Big Picture opens | Closes Kodi cleanly, then focuses Big Picture |
-| Game/BPM exits | Minimizes the Steam client, relaunches Kodi, focuses it |
-| `POST /focuskodi` | Focuses Kodi on demand — handy to bind to a remote button |
+| Big Picture exits | After a short grace period (so it survives the Big Picture window vanishing while you jump between games), minimizes the Steam client, relaunches Kodi, focuses it |
+| `POST /focus/kodi` | Focuses Kodi on demand — handy to bind to a remote button |
 | Tray → *Focus Kodi* | Same, manually |
 
 Focus knobs in `config.json`:

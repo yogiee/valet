@@ -114,7 +114,7 @@ The `state` label in `/status` (`media` | `gaming` | `booting`) is derived from 
 - **Boot:** at app start (logon task fires), wait `bootDelaySec` (default 4 s) for desktop/session settle, then start the reconciliation loop.
 - **Sleep:** kill Kodi gracefully — WM_CLOSE → 2 s timeout → force-kill.
 - **Wake:** after `wakeDelaySec`, reconcile; relaunches Kodi if BPM isn't up.
-- **Steam BPM handoff:** poll `EnumWindows` for a visible window owned by `steam.exe` whose title contains "Big Picture". When BPM appears → close Kodi. When BPM disappears → reconcile (relaunches Kodi).
+- **Steam BPM handoff:** poll `EnumWindows` for a visible window owned by a Steam process — `steam.exe` **or** `steamwebhelper.exe` (modern Big Picture is owned by the latter, not `steam.exe`) — whose title contains "Big Picture". When BPM appears → close Kodi. When BPM disappears *and* no game is running, after a short grace period (`GamingExitGrace`, 3 s — rides out the window vanishing between games) → reconcile (relaunches Kodi).
 - **Graceful close (v0.1.8):** three-stage — `Application.Quit` over JSON-RPC (lets Kodi flush its library DB), then WM_CLOSE to window class `Kodi` (Kodi 14+) / `XBMC` (older), then `Process.Kill()`. Total bounded by the caller's timeout.
 - **Single instance:** named mutex `Global\Valet.SingleInstance` (already wired in `Program.cs`).
 - **Browse pickers:** Kodi exe and Steam exe both have file pickers in Settings with auto-detected defaults:
@@ -204,7 +204,11 @@ Config knobs:
 | POST | `/sleep/cancel` | token | Cancel pending delayed sleep | `200 {"cancelled":true}` |
 | POST | `/notify` | token | Show Windows Toast | `200 {"shown":true}` |
 | POST | `/volume` | token | Show volume OSD overlay | `200 {"shown":true}` |
-| POST/GET | `/focuskodi` | token | Bring Kodi to the foreground | `200 {"focused":true,...}` / `409` if it didn't take |
+| POST/GET | `/launch` (alias `/launch/kodi`) | token | Launch + focus Kodi | `200 {"ok":true,"action":"launch","app":"kodi"}` / `409 not_configured` |
+| POST/GET | `/launch/steam` | token | Launch Steam Big Picture | `200 {"ok":true,...}` / `409 not_configured` |
+| POST/GET | `/focus` | token | Focus the active surface (Big Picture while gaming, else Kodi) | `200 {"ok":true,"action":"focus","app":"kodi\|steam"}` / `409 not_running` |
+| POST/GET | `/focus/kodi` (alias `/focuskodi`) | token | Bring Kodi to the foreground | `200 {"ok":true,...}` / `409 not_running` |
+| POST/GET | `/focus/steam` | token | Bring Steam Big Picture to the foreground | `200 {"ok":true,...}` / `409 not_running` |
 
 **`GET /status` body:**
 ```json
@@ -419,7 +423,7 @@ New-NetFirewallRule -DisplayName "Valet HTTP 5009" -Direction Inbound `
 
 ## 11. Open TODOs (settle during the build, on `igomedia`)
 
-1. **Steam BPM window title** — verify the title substring on the current Steam build (`"Steam Big Picture Mode"` is expected). Fallback if it ever changes: enumerate `steam.exe`-owned windows whose dimensions ≈ primary monitor.
+1. ✅ **Steam BPM detection** — resolved (Dec 2026). Modern Big Picture is owned by **`steamwebhelper.exe`**, not `steam.exe`, so the old `steam.exe`-only scan never saw it and GAMING was held only by the registry `RunningAppID` — meaning Kodi relaunched the instant a game exited even with Big Picture still up. The watcher now scans windows owned by either process and matches the "Big Picture" title, with a 3 s exit grace period and diagnostic logging (dumps every Steam-family window's pid/proc/title/class/size when no match is found, to confirm the title on the current build). The size-≈-monitor fallback wasn't needed.
 2. **Kodi JSON-RPC reachability** — confirm Kodi → Settings → Services → Control → "Allow remote control via HTTP" is enabled and port is `8080`. If unset, `/status activity` reports `unknown` for Kodi-side info; acceptable for v1.
 3. **Kodi install path** on `igomedia` — confirm `%LOCALAPPDATA%\Programs\Kodi\kodi.exe` vs `C:\Program Files\Kodi\kodi.exe` for the default value.
 4. ✅ **Toast library** — resolved: `Microsoft.Toolkit.Uwp.Notifications` 7.1.3 (NOT the CommunityToolkit WinUI 3 variant). TFM bumped to `net10.0-windows10.0.19041.0`.

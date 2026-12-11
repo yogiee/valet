@@ -93,6 +93,16 @@ internal sealed class KodiController
         return Focus(focusTimeout, abort);
     }
 
+    /// <summary>
+    /// The kodi.exe Valet would launch, or null if none exists (unconfigured + not auto-detected,
+    /// or a configured path that doesn't exist). Lets callers report "not configured" cleanly.
+    /// </summary>
+    public string? ResolveExecutable()
+    {
+        var path = ResolvePath();
+        return !string.IsNullOrEmpty(path) && File.Exists(path) ? path : null;
+    }
+
     public bool Launch()
     {
         var path = ResolvePath();

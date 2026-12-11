@@ -42,6 +42,16 @@ internal static class SteamLauncher
         }
     }
 
+    /// <summary>
+    /// The steam.exe Valet would launch, or null if none exists. Lets callers report "not
+    /// configured" cleanly before attempting a launch.
+    /// </summary>
+    public static string? ResolveExecutable(string configuredPath)
+    {
+        var path = Resolve(configuredPath);
+        return !string.IsNullOrEmpty(path) && File.Exists(path) ? path : null;
+    }
+
     private static string Resolve(string configured)
     {
         if (!string.IsNullOrWhiteSpace(configured) &&

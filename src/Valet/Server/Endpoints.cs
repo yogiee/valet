@@ -100,9 +100,32 @@ internal sealed class Endpoints
                 await HandleVolumeAsync(ctx).ConfigureAwait(false);
                 return;
 
-            case "/focuskodi":
+            case "/launch":
+            case "/launch/kodi":
                 if (method != "POST" && method != "GET") { await Reply405(ctx).ConfigureAwait(false); return; }
-                await HandleFocusKodiAsync(ctx).ConfigureAwait(false);
+                await HandleLaunchAsync(ctx, "kodi").ConfigureAwait(false);
+                return;
+
+            case "/launch/steam":
+                if (method != "POST" && method != "GET") { await Reply405(ctx).ConfigureAwait(false); return; }
+                await HandleLaunchAsync(ctx, "steam").ConfigureAwait(false);
+                return;
+
+            case "/focus":
+                if (method != "POST" && method != "GET") { await Reply405(ctx).ConfigureAwait(false); return; }
+                await HandleFocusAsync(ctx, target: null).ConfigureAwait(false);
+                return;
+
+            // /focuskodi kept as a deprecated alias for /focus/kodi so existing HA wiring survives.
+            case "/focuskodi":
+            case "/focus/kodi":
+                if (method != "POST" && method != "GET") { await Reply405(ctx).ConfigureAwait(false); return; }
+                await HandleFocusAsync(ctx, "kodi").ConfigureAwait(false);
+                return;
+
+            case "/focus/steam":
+                if (method != "POST" && method != "GET") { await Reply405(ctx).ConfigureAwait(false); return; }
+                await HandleFocusAsync(ctx, "steam").ConfigureAwait(false);
                 return;
         }
 
@@ -193,21 +216,70 @@ internal sealed class Endpoints
         }
     }
 
-    private async Task HandleFocusKodiAsync(HttpListenerContext ctx)
+    private async Task HandleLaunchAsync(HttpListenerContext ctx, string app)
     {
         if (_lifecycle is null)
         {
             await HttpServer.WriteJsonAsync(ctx.Response, 503,
-                new { error = "lifecycle_unavailable" }).ConfigureAwait(false);
+                new { ok = false, action = "launch", error = "lifecycle_unavailable" }).ConfigureAwait(false);
             return;
         }
 
-        // Blocking (retries for up to focusRetrySec) — keep it off the listener thread.
-        var focused = await Task.Run(() => _lifecycle.FocusKodi()).ConfigureAwait(false);
+        // Launch/focus block for seconds (window wait + focus retry) — keep off the listener thread.
+        var result = await Task.Run(() =>
+            app == "steam" ? _lifecycle.LaunchSteam() : _lifecycle.LaunchKodi()).ConfigureAwait(false);
 
-        await HttpServer.WriteJsonAsync(ctx.Response, focused ? 200 : 409,
-            new { focused, kodiRunning = _lifecycle.IsKodiRunning }).ConfigureAwait(false);
+        await WriteActionAsync(ctx, "launch", app, result).ConfigureAwait(false);
     }
+
+    private async Task HandleFocusAsync(HttpListenerContext ctx, string? target)
+    {
+        if (_lifecycle is null)
+        {
+            await HttpServer.WriteJsonAsync(ctx.Response, 503,
+                new { ok = false, action = "focus", error = "lifecycle_unavailable" }).ConfigureAwait(false);
+            return;
+        }
+
+        // Resolve the label up front for the "active" case so the reply names what we aimed at.
+        var app = target ?? _lifecycle.ActiveSurface();
+
+        var result = await Task.Run(() => target switch
+        {
+            "kodi" => _lifecycle.FocusKodiAction(),
+            "steam" => _lifecycle.FocusSteam(),
+            _ => _lifecycle.FocusActive(),
+        }).ConfigureAwait(false);
+
+        await WriteActionAsync(ctx, "focus", app, result).ConfigureAwait(false);
+    }
+
+    private static Task WriteActionAsync(HttpListenerContext ctx, string action, string app, ActionResult result)
+    {
+        var (status, error) = result.Outcome switch
+        {
+            ActionOutcome.Ok            => (200, (string?)null),
+            ActionOutcome.NotConfigured => (409, "not_configured"),
+            ActionOutcome.NotRunning    => (409, "not_running"),
+            _                           => (500, "failed"),
+        };
+
+        if (error is null)
+            return HttpServer.WriteJsonAsync(ctx.Response, status, new { ok = true, action, app });
+
+        return HttpServer.WriteJsonAsync(ctx.Response, status,
+            new { ok = false, action, app, error, message = ActionMessage(action, app, result.Outcome) });
+    }
+
+    private static string ActionMessage(string action, string app, ActionOutcome outcome) => (app, outcome) switch
+    {
+        ("kodi",  ActionOutcome.NotConfigured) => "No kodi.exe found. Set the Kodi path in Settings → General.",
+        ("steam", ActionOutcome.NotConfigured) => "No steam.exe found. Set the Steam path in Settings → General.",
+        ("kodi",  ActionOutcome.NotRunning)    => "Kodi isn't running.",
+        ("steam", ActionOutcome.NotRunning)    => "Steam Big Picture isn't running.",
+        (_,       ActionOutcome.Failed)        => $"Couldn't {action} {app}; check the Valet log.",
+        _ => "action_failed",
+    };
 
     private async Task HandleSleepAsync(HttpListenerContext ctx)
     {
