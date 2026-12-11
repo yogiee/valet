@@ -1,0 +1,95 @@
+<Page x:Class="Valet.App.Settings.Pages.ServerPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel MaxWidth="640" HorizontalAlignment="Stretch">
+
+            <ui:TextBlock Text="Server"
+                          FontTypography="TitleLarge"
+                          Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                          Margin="0,0,0,16" />
+
+            <ui:InfoBar x:Name="ValidationInfo"
+                        Severity="Error"
+                        IsClosable="False"
+                        IsOpen="False"
+                        Title="Invalid value"
+                        Margin="0,0,0,8" />
+
+            <ui:InfoBar x:Name="RestartInfo"
+                        Severity="Informational"
+                        IsClosable="False"
+                        IsOpen="False"
+                        Title="Restart required"
+                        Message="Port, CIDR and token changes take effect after the next Valet restart (tray → Exit, then relaunch)."
+                        Margin="0,0,0,12" />
+
+            <!-- HTTP listener -->
+            <ui:CardExpander Margin="0,0,0,12" IsExpanded="True">
+                <ui:CardExpander.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="HTTP listener" FontTypography="BodyStrong" />
+                        <ui:TextBlock Text="The LAN endpoint Home Assistant calls for status, sleep and launch."
+                                      FontTypography="Caption"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardExpander.Header>
+
+                <StackPanel Margin="4">
+                    <ui:TextBlock Text="Port" Margin="0,4,0,4" />
+                    <ui:NumberBox x:Name="PortBox"
+                                  Minimum="1" Maximum="65535" SmallChange="1" MaxDecimalPlaces="0"
+                                  HorizontalAlignment="Left" MinWidth="160" Margin="0,0,0,8" />
+
+                    <ui:TextBlock Text="Allowed CIDR" Margin="0,4,0,4" />
+                    <ui:TextBox x:Name="CidrBox"
+                                PlaceholderText="192.168.69.0/24"
+                                LostFocus="CidrBox_LostFocus" />
+                    <ui:TextBlock Text="Only clients inside this range may call state-changing endpoints."
+                                  FontTypography="Caption" TextWrapping="Wrap"
+                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                  Margin="0,6,0,0" />
+                </StackPanel>
+            </ui:CardExpander>
+
+            <!-- Authentication -->
+            <ui:CardExpander Margin="0,0,0,12" IsExpanded="True">
+                <ui:CardExpander.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="Authentication" FontTypography="BodyStrong" />
+                        <ui:TextBlock Text="The shared token Home Assistant sends to authorize actions."
+                                      FontTypography="Caption"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardExpander.Header>
+
+                <StackPanel Margin="4">
+                    <ui:TextBlock Text="Auth token" Margin="0,4,0,4" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBox x:Name="TokenBox"
+                                    Grid.Column="0"
+                                    FontFamily="Cascadia Mono, Consolas, monospace"
+                                    LostFocus="TokenBox_LostFocus" />
+                        <ui:Button Grid.Column="1"
+                                   Content="Regenerate"
+                                   Margin="8,0,0,0"
+                                   Click="Regenerate_Click" />
+                    </Grid>
+
+                    <ui:TextBlock TextWrapping="Wrap"
+                                  FontTypography="Caption"
+                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                  Margin="0,8,0,0"
+                                  Text="GET / and /status are public on the LAN so Home Assistant can online-check Valet without a secret. Everything that changes state — /sleep, /suspend, sleep/cancel and /notify — requires this token via the X-Auth-Token header or a /&lt;token&gt;/&lt;path&gt; URL. Regenerating it means updating Home Assistant before it can call Valet again." />
+                </StackPanel>
+            </ui:CardExpander>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

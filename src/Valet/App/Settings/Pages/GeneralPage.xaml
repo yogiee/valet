@@ -1,0 +1,191 @@
+<Page x:Class="Valet.App.Settings.Pages.GeneralPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel MaxWidth="640" HorizontalAlignment="Stretch">
+
+            <ui:TextBlock Text="General"
+                          FontTypography="TitleLarge"
+                          Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                          Margin="0,0,0,16" />
+
+            <!-- Startup -->
+            <ui:CardControl Margin="0,0,0,12">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="Launch at logon" FontTypography="BodyStrong" />
+                        <ui:TextBlock Text="Start Valet automatically when you sign in. Registered as a highest-privilege Task Scheduler logon task."
+                                      FontTypography="Caption" TextWrapping="Wrap"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="LaunchAtLogonToggle"
+                                 Checked="LaunchAtLogonToggle_Toggled"
+                                 Unchecked="LaunchAtLogonToggle_Toggled" />
+            </ui:CardControl>
+
+            <!-- Kodi -->
+            <ui:CardExpander Margin="0,0,0,12" IsExpanded="True">
+                <ui:CardExpander.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="Kodi" FontTypography="BodyStrong" />
+                        <ui:TextBlock Text="Where Kodi lives, and the credentials Valet uses to talk to it."
+                                      FontTypography="Caption"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardExpander.Header>
+
+                <StackPanel Margin="4">
+                    <ui:TextBlock Text="Kodi executable" Margin="0,4,0,4" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBox x:Name="KodiPathBox"
+                                    Grid.Column="0"
+                                    PlaceholderText="auto — detect automatically"
+                                    LostFocus="KodiPathBox_LostFocus" />
+                        <ui:Button Grid.Column="1"
+                                   Content="Browse…"
+                                   Margin="8,0,0,0"
+                                   Click="BrowseKodi_Click" />
+                    </Grid>
+
+                    <ui:TextBlock Text="HTTP username" Margin="0,4,0,4" />
+                    <ui:TextBox x:Name="KodiUserBox"
+                                PlaceholderText="kodi"
+                                LostFocus="KodiUserBox_LostFocus"
+                                Margin="0,0,0,8" />
+
+                    <ui:TextBlock Text="HTTP password" Margin="0,4,0,4" />
+                    <ui:PasswordBox x:Name="KodiPassBox"
+                                    PlaceholderText="Kodi JSON-RPC password"
+                                    PasswordChanged="KodiPassBox_PasswordChanged" />
+
+                    <ui:TextBlock Text="Matches Kodi → Settings → Services → Control. Used for clean shutdown and playback detection over JSON-RPC."
+                                  FontTypography="Caption" TextWrapping="Wrap"
+                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                  Margin="0,8,0,0" />
+                </StackPanel>
+            </ui:CardExpander>
+
+            <!-- Steam & games -->
+            <ui:CardExpander Margin="0,0,0,12" IsExpanded="True">
+                <ui:CardExpander.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="Steam &amp; games" FontTypography="BodyStrong" />
+                        <ui:TextBlock Text="Game handoff closes Kodi to free the GPU, then relaunches it when the game exits."
+                                      FontTypography="Caption" TextWrapping="Wrap"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardExpander.Header>
+
+                <StackPanel Margin="4">
+                    <ui:TextBlock Text="Steam executable" Margin="0,4,0,4" />
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBox x:Name="SteamPathBox"
+                                    Grid.Column="0"
+                                    PlaceholderText="auto — detect automatically"
+                                    LostFocus="SteamPathBox_LostFocus" />
+                        <ui:Button Grid.Column="1"
+                                   Content="Browse…"
+                                   Margin="8,0,0,0"
+                                   Click="BrowseSteam_Click" />
+                    </Grid>
+
+                    <ui:CardControl Margin="0,12,0,0">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <ui:TextBlock Text="Minimize Steam when a game exits" />
+                                <ui:TextBlock Text="Hide the desktop Steam client on the way back to Kodi."
+                                              FontTypography="Caption"
+                                              Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:ToggleSwitch x:Name="MinimizeSteamToggle"
+                                         Checked="MinimizeSteamToggle_Toggled"
+                                         Unchecked="MinimizeSteamToggle_Toggled" />
+                    </ui:CardControl>
+                </StackPanel>
+            </ui:CardExpander>
+
+            <!-- Startup timing (advanced) -->
+            <ui:CardExpander Margin="0,0,0,12" IsExpanded="False">
+                <ui:CardExpander.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="Startup timing" FontTypography="BodyStrong" />
+                        <ui:TextBlock Text="Advanced — delays and retry windows around launching and focusing Kodi."
+                                      FontTypography="Caption" TextWrapping="Wrap"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardExpander.Header>
+
+                <StackPanel Margin="4">
+                    <ui:InfoBar x:Name="RestartInfo"
+                                Severity="Informational"
+                                IsClosable="False"
+                                IsOpen="False"
+                                Title="Restart required"
+                                Message="Boot and wake delays take effect after the next Valet restart."
+                                Margin="0,0,0,8" />
+
+                    <ui:CardControl Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <ui:TextBlock Text="Boot delay" />
+                                <ui:TextBlock Text="Seconds to wait after logon before launching Kodi."
+                                              FontTypography="Caption"
+                                              Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:NumberBox x:Name="BootDelayBox" Minimum="0" Maximum="60" SmallChange="1" MaxDecimalPlaces="0" MinWidth="120" />
+                    </ui:CardControl>
+
+                    <ui:CardControl Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <ui:TextBlock Text="Wake delay" />
+                                <ui:TextBlock Text="Seconds to wait after waking from sleep before forcing Kodi to the front."
+                                              FontTypography="Caption"
+                                              Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:NumberBox x:Name="WakeDelayBox" Minimum="0" Maximum="60" SmallChange="1" MaxDecimalPlaces="0" MinWidth="120" />
+                    </ui:CardControl>
+
+                    <ui:CardControl Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <ui:TextBlock Text="Focus retry window" />
+                                <ui:TextBlock Text="Seconds to keep retrying a foreground steal before giving up."
+                                              FontTypography="Caption"
+                                              Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:NumberBox x:Name="FocusRetryBox" Minimum="0" Maximum="60" SmallChange="1" MaxDecimalPlaces="0" MinWidth="120" />
+                    </ui:CardControl>
+
+                    <ui:CardControl>
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <ui:TextBlock Text="Kodi window wait" />
+                                <ui:TextBlock Text="Seconds to wait for Kodi's window to appear after launch before focusing it."
+                                              FontTypography="Caption"
+                                              Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:NumberBox x:Name="KodiWaitBox" Minimum="0" Maximum="120" SmallChange="1" MaxDecimalPlaces="0" MinWidth="120" />
+                    </ui:CardControl>
+                </StackPanel>
+            </ui:CardExpander>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

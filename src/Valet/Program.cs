@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows.Forms;
 using Valet.App;
+using Valet.App.Settings;
 using Valet.Kodi;
 using Valet.Logging;
 using Valet.Native;
@@ -27,6 +28,10 @@ internal static class Program
         Toast.EnsureRegistered();
 
         ApplicationConfiguration.Initialize();
+
+        // Stand up a WPF Application (without running its loop — the WinForms loop below owns the
+        // thread) so the Fluent settings window's WPF-UI controls resolve their theme resources.
+        WpfTheme.Initialize();
 
         var config = Config.Load();
         Log.Info($"Config loaded from {Config.ConfigPath} (port={config.HttpPort}, cidr={config.AllowedCidr})");
@@ -68,7 +73,7 @@ internal static class Program
         });
         updates.Start();
 
-        using var tray = new TrayApplication(config, power, kodi, lifecycle);
+        using var tray = new TrayApplication(config, power, kodi, lifecycle, osd);
         Application.Run(tray.MessageLoopContext);
 
         Foreground.RestoreLockTimeout();

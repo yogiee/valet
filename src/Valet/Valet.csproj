@@ -42,6 +42,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <!-- Fluent/WinUI-style controls for the settings window (FluentWindow, NavigationView,
+         CardControl, ToggleSwitch, …). Same library and version WallP ships. -->
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
   </ItemGroup>
 
 </Project>

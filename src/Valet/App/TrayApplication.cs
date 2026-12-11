@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Windows.Forms;
+using Valet.App.Settings;
 using Valet.Kodi;
 using Valet.Logging;
+using Valet.Osd;
 using Valet.Power;
 
 namespace Valet.App;
@@ -12,16 +14,18 @@ internal sealed class TrayApplication : IDisposable
     private readonly PowerActions _power;
     private readonly KodiController _kodi;
     private readonly LifecycleStateMachine _lifecycle;
+    private readonly OsdController _osd;
     private readonly NotifyIcon _notifyIcon;
     private readonly ApplicationContext _context;
-    private SettingsForm? _settingsForm;
+    private SettingsWindow? _settingsWindow;
 
-    public TrayApplication(Config config, PowerActions power, KodiController kodi, LifecycleStateMachine lifecycle)
+    public TrayApplication(Config config, PowerActions power, KodiController kodi, LifecycleStateMachine lifecycle, OsdController osd)
     {
         _config = config;
         _power = power;
         _kodi = kodi;
         _lifecycle = lifecycle;
+        _osd = osd;
         _context = new ApplicationContext();
 
         var menu = new ContextMenuStrip();
@@ -63,17 +67,23 @@ internal sealed class TrayApplication : IDisposable
 
     private void OpenSettings()
     {
-        if (_settingsForm is not null && !_settingsForm.IsDisposed)
+        // The tray click runs on Valet's single STA thread, which is also the WPF dispatcher
+        // thread, so the WPF window can be created and driven directly here.
+        if (_settingsWindow is not null)
         {
-            _settingsForm.WindowState = FormWindowState.Normal;
-            _settingsForm.BringToFront();
-            _settingsForm.Activate();
+            if (_settingsWindow.WindowState == System.Windows.WindowState.Minimized)
+                _settingsWindow.WindowState = System.Windows.WindowState.Normal;
+            _settingsWindow.Activate();
+            // Topmost flip yanks it in front of a fullscreen Kodi without leaving it pinned.
+            _settingsWindow.Topmost = true;
+            _settingsWindow.Topmost = false;
             return;
         }
 
-        _settingsForm = new SettingsForm(_config);
-        _settingsForm.FormClosed += (_, _) => _settingsForm = null;
-        _settingsForm.Show();
+        _settingsWindow = new SettingsWindow(_config, _osd);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
     }
 
     private static void OpenLogFolder()
@@ -103,6 +113,6 @@ internal sealed class TrayApplication : IDisposable
     {
         _notifyIcon.Dispose();
         _context.Dispose();
-        _settingsForm?.Dispose();
+        _settingsWindow?.Close();
     }
 }
