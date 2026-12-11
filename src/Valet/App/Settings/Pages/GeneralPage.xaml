@@ -113,6 +113,18 @@
                                          Checked="MinimizeSteamToggle_Toggled"
                                          Unchecked="MinimizeSteamToggle_Toggled" />
                     </ui:CardControl>
+
+                    <ui:CardControl Margin="0,8,0,0">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <ui:TextBlock Text="Relaunch Kodi after Big Picture closes" />
+                                <ui:TextBlock Text="Seconds to wait after Big Picture disappears before bringing Kodi back (3–10). Rides out the window briefly vanishing between games."
+                                              FontTypography="Caption" TextWrapping="Wrap"
+                                              Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:NumberBox x:Name="GamingExitGraceBox" Minimum="3" Maximum="10" SmallChange="1" MaxDecimalPlaces="0" MinWidth="120" />
+                    </ui:CardControl>
                 </StackPanel>
             </ui:CardExpander>
 

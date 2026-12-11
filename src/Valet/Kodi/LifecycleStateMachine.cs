@@ -41,11 +41,6 @@ internal sealed class LifecycleStateMachine : IDisposable
     private readonly object _sync = new();
     private readonly SemaphoreSlim _focusGate = new(1, 1);
 
-    // Big Picture can briefly vanish during a game's launch/exit. Require "not gaming" to persist
-    // this long before GAMING→MEDIA relaunches Kodi, so a transient gap can't bounce to Kodi while
-    // the user is still sitting in Big Picture between games.
-    private static readonly TimeSpan GamingExitGrace = TimeSpan.FromSeconds(3);
-
     private LifecycleState _state = LifecycleState.Booting;
     private DateTime _readyAtUtc;
     private DateTime? _notGamingSinceUtc;
@@ -62,6 +57,11 @@ internal sealed class LifecycleStateMachine : IDisposable
 
     private TimeSpan FocusTimeout => TimeSpan.FromSeconds(Math.Max(1, _config.FocusRetrySec));
     private TimeSpan WindowWait => TimeSpan.FromSeconds(Math.Max(1, _config.KodiWindowWaitSec));
+
+    // How long "no game and no Big Picture" must hold before GAMING→MEDIA relaunches Kodi — rides
+    // out Big Picture's window briefly vanishing between games. Read live (clamped 3–10s) so a
+    // Settings change applies on the next tick without a restart.
+    private TimeSpan GamingExitGrace => TimeSpan.FromSeconds(Math.Clamp(_config.GamingExitGraceSec, 3, 10));
 
     public LifecycleStateMachine(Config config, KodiController kodi, SteamWatcher steam, SteamRunningGame steamGame, PowerEvents power)
     {

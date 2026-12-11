@@ -184,6 +184,7 @@ Focus knobs in `config.json`:
 | `focusRetrySec` | `10` | How long to keep retrying a foreground steal before giving up |
 | `kodiWindowWaitSec` | `20` | How long to wait for Kodi's window after launch |
 | `minimizeSteamOnGameExit` | `true` | Minimize the desktop Steam client when returning to MEDIA |
+| `gamingExitGraceSec` | `3` | Seconds to wait after Big Picture closes before relaunching Kodi (clamped 3–10). Rides out the window briefly vanishing between games |
 
 ## Auto-update
 

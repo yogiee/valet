@@ -18,6 +18,11 @@ internal sealed class Config
     public int KodiWindowWaitSec { get; set; } = 20;
     /// <summary>Minimize the desktop Steam client when returning to MEDIA.</summary>
     public bool MinimizeSteamOnGameExit { get; set; } = true;
+    /// <summary>
+    /// Seconds the lifecycle must see "no game and no Big Picture" before relaunching Kodi, so the
+    /// Big Picture window briefly vanishing between games doesn't bounce back to Kodi. Clamped 3–10.
+    /// </summary>
+    public int GamingExitGraceSec { get; set; } = 3;
 
     public int HttpPort { get; set; } = 5009;
     public string AuthToken { get; set; } = "";

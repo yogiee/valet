@@ -27,6 +27,7 @@ public partial class GeneralPage : Page
         KodiPassBox.Password = _config.KodiHttpPassword;
         SteamPathBox.Text = DisplayPath(_config.SteamPath);
         MinimizeSteamToggle.IsChecked = _config.MinimizeSteamOnGameExit;
+        GamingExitGraceBox.Value = _config.GamingExitGraceSec;
 
         BootDelayBox.Value = _config.BootDelaySec;
         WakeDelayBox.Value = _config.WakeDelaySec;
@@ -59,6 +60,13 @@ public partial class GeneralPage : Page
         {
             if (_initializing) return;
             _config.KodiWindowWaitSec = Read(KodiWaitBox, 0, 120);
+            Save();
+        };
+        // Applies live — the lifecycle re-reads this each tick. No restart InfoBar.
+        GamingExitGraceBox.ValueChanged += (_, _) =>
+        {
+            if (_initializing) return;
+            _config.GamingExitGraceSec = Read(GamingExitGraceBox, 3, 10);
             Save();
         };
 
