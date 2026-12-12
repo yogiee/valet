@@ -51,7 +51,7 @@ path prefix — and are restricted to `allowedCidr` (default `192.168.69.0/24`).
 | POST | `/sleep/cancel` | token | Cancel a pending delayed sleep |
 | POST | `/notify` | token | Render a Windows Toast |
 | POST | `/volume` | token | Show the volume OSD |
-| POST/GET | `/launch` · `/launch/kodi` | token | Launch + focus Kodi. `409 not_configured` if no `kodi.exe` is set/found |
+| POST/GET | `/launch` · `/launch/kodi` | token | Switch to Kodi: quits Steam if Big Picture is up (otherwise just minimizes the Steam client), then launches + focuses Kodi. `409 game_running` while a Steam game is running (with a speakable `message`); `409 not_configured` if no `kodi.exe` is set/found |
 | POST/GET | `/launch/steam` | token | Launch Steam Big Picture. `409 not_configured` if no `steam.exe` is set/found |
 | POST/GET | `/focus` | token | Focus the active surface — Big Picture while gaming, else Kodi |
 | POST/GET | `/focus/kodi` | token | Bring Kodi to the foreground. `409 not_running` if it isn't up |
@@ -81,7 +81,14 @@ rest_command:
     #   hero   — banner in the pop-up, cropped to ~2:1 (best for 16:9 snapshots)
     #   logo   — small circular icon on the side (best for square app icons)
     #   inline — full image, only visible in the Notifications Center expanded view (default)
-    payload: '{"title":"{{ title }}","body":"{{ message }}","icon":"info","image":"{{ image | default(none) }}","imagePlacement":"hero"}'
+    # Built with to_json so quotes in the text can't break the JSON, and 'image' is left out
+    # entirely when the caller doesn't pass one (rather than being sent as the string "None").
+    payload: >-
+      {% if image is defined and image %}
+      {{ {"title": title, "body": message | default(""), "icon": "info", "image": image, "imagePlacement": "hero"} | to_json }}
+      {% else %}
+      {{ {"title": title, "body": message | default(""), "icon": "info"} | to_json }}
+      {% endif %}
 
   # Bring Kodi to the front — bind to a remote button so you never need the keyboard.
   htpc_focus_kodi:
@@ -91,6 +98,8 @@ rest_command:
       X-Auth-Token: !secret valet_token
 
   # Launch apps on demand — bind to dashboard buttons or remote keys. (new in 0.2.0)
+  # launch/kodi quits Steam if Big Picture is up; refused (409 game_running, with a speakable
+  # 'message') while a game is running. (0.2.1)
   htpc_launch_kodi:
     url: "http://igomedia.local:5009/launch/kodi"
     method: POST
@@ -134,17 +143,17 @@ rest_command:
 automation:
   # Fires the OSD whenever the AVR volume changes — but only when HTPC is the active source.
   - alias: "HTPC — AVR Volume OSD"
-    trigger:
-      - platform: state
+    triggers:
+      - trigger: state
         entity_id: media_player.rx_v685
         attribute: volume_level
-    condition:
+    conditions:
       - condition: state
         entity_id: media_player.rx_v685
         attribute: source
         state: "AV1"
-    action:
-      - service: rest_command.htpc_volume_osd
+    actions:
+      - action: rest_command.htpc_volume_osd
 
 binary_sensor:
   - platform: rest

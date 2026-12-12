@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using Valet.App.Settings;
 using Valet.Kodi;
 using Valet.Logging;
+using Valet.Notify;
 using Valet.Osd;
 using Valet.Power;
 
@@ -32,10 +33,14 @@ internal sealed class TrayApplication : IDisposable
         menu.Items.Add("Valet").Enabled = false;
         menu.Items.Add(new ToolStripSeparator());
         // Launch/focus block for many seconds — never on the UI thread, or the tray menu hangs.
+        // Same path as HTTP /launch/kodi: exits Big Picture / minimizes Steam first, refuses mid-game.
         menu.Items.Add("Launch Kodi", image: null, (_, _) => RunBackground(() =>
-            _kodi.LaunchAndFocus(
-                TimeSpan.FromSeconds(Math.Max(1, _config.KodiWindowWaitSec)),
-                TimeSpan.FromSeconds(Math.Max(1, _config.FocusRetrySec)))));
+        {
+            var result = _lifecycle.LaunchKodi();
+            if (result.Outcome == ActionOutcome.GameRunning)
+                Toast.Show("Kodi not launched", Server.Endpoints.ActionMessage("launch", "kodi", result));
+            return result.Ok;
+        }));
         menu.Items.Add("Focus Kodi", image: null, (_, _) => RunBackground(() => _lifecycle.FocusKodi()));
         menu.Items.Add("Launch Steam (Big Picture)", image: null, (_, _) => SteamLauncher.LaunchBigPicture(_config.SteamPath));
         menu.Items.Add(new ToolStripSeparator());

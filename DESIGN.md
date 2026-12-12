@@ -1,6 +1,6 @@
 # Valet — Design & Build Spec
 
-> **Status:** Spec rev 2 (2026-06-24). Refined after triage of the legacy source repos (`KodiLauncher`, `remote-shutdown-pc`) cloned to `WORKSPACE/`. Scaffolded code at `src/Valet/` builds clean; module implementations not yet written.
+> **Status:** Spec rev 2 (2026-06-24). Refined after triage of the legacy source repos (`KodiLauncher`, `remote-shutdown-pc`) cloned to `WORKSPACE/`. All modules are implemented and shipping — current release **0.2.1**; see §12 for build status and per-release history.
 > **Target machine:** `igomedia` — Windows 11, AMD, `192.168.69.195`. SSH key `id_ed25519_homelab`, WoL enabled.
 > **Dev machine:** `IGOMINIPC` (`192.168.69.197`) on the same LAN — fine for building/server/notify work; lifecycle and `/sleep` behaviors validate on `igomedia` only.
 
@@ -137,7 +137,8 @@ So: **windowed-fullscreen is the supported Kodi display mode**, and Valet owns f
   fire-and-forget `SetForegroundWindow` loses the race. `SPI_SETFOREGROUNDLOCKTIMEOUT = 0` at startup.
 - Applied on lifecycle **edges only** (never a polling refocus loop — we don't fight the user):
   launch → wait for window → focus; → GAMING → focus BPM; → MEDIA → minimize Steam → launch/focus Kodi.
-- On-demand via `POST /focuskodi` and tray → *Focus Kodi*.
+- On-demand via `POST /focus` (active surface), `POST /focus/kodi` (deprecated alias `/focuskodi`), `POST /focus/steam`, and tray → *Focus Kodi*.
+- **Explicit Steam → Kodi switch** (`POST /launch/kodi`, tray → *Launch Kodi*; 0.2.1+): refused with `409 game_running` while a Steam game runs. If Big Picture is up, Valet quits Steam (`steam://exit`) and waits for BP to go; otherwise it just minimizes the desktop client. Then it commits MEDIA (skipping the game-exit grace) and launches/focuses Kodi.
 - Still **not** ported from KodiLauncher: per-app Focus Once / Focus Delay / Disable Focus /
   Prevent Kodi Focus. Edge-triggered focus makes the per-app matrix unnecessary.
 
@@ -204,7 +205,7 @@ Config knobs:
 | POST | `/sleep/cancel` | token | Cancel pending delayed sleep | `200 {"cancelled":true}` |
 | POST | `/notify` | token | Show Windows Toast | `200 {"shown":true}` |
 | POST | `/volume` | token | Show volume OSD overlay | `200 {"shown":true}` |
-| POST/GET | `/launch` (alias `/launch/kodi`) | token | Launch + focus Kodi | `200 {"ok":true,"action":"launch","app":"kodi"}` / `409 not_configured` |
+| POST/GET | `/launch` (alias `/launch/kodi`) | token | Switch to Kodi: if Big Picture is up, exit Steam (`steam://exit`), else minimize the Steam client; force MEDIA, launch + focus Kodi. Refused while a Steam game runs | `200 {"ok":true,"action":"launch","app":"kodi"}` / `409 not_configured` / `409 game_running` (`game`, speakable `message`) / `500 failed` if BP won't close |
 | POST/GET | `/launch/steam` | token | Launch Steam Big Picture | `200 {"ok":true,...}` / `409 not_configured` |
 | POST/GET | `/focus` | token | Focus the active surface (Big Picture while gaming, else Kodi) | `200 {"ok":true,"action":"focus","app":"kodi\|steam"}` / `409 not_running` |
 | POST/GET | `/focus/kodi` (alias `/focuskodi`) | token | Bring Kodi to the foreground | `200 {"ok":true,...}` / `409 not_running` |
@@ -324,15 +325,20 @@ OSD knobs and any future advanced controls join this file when their modules shi
 
 `NotifyIcon` with context menu:
 
-- **Status** (disabled label: e.g. `Media (Kodi playing)`, `Gaming (Steam BPM)`, `Idle`)
-- **Launch Kodi** (force-reconcile — useful if Kodi was closed manually)
-- **Sleep now**
+- **Valet** (disabled title label)
 - ─────
-- **Settings…** → form with Kodi path picker, Steam path picker, launch-at-login toggle, boot delay, wake delay, port, token (with regenerate button), allowed CIDR. Nothing else exposed in UI.
+- **Launch Kodi** — same path as `POST /launch/kodi`: gets Steam out of the way (quits it if Big Picture is up); refuses with a toast while a game runs
+- **Focus Kodi**
+- **Launch Steam (Big Picture)**
+- ─────
+- **Sleep now** (closes Kodi cleanly first)
+- ─────
+- **Settings…** (also tray double-click) → the WPF-UI Fluent settings window (0.2.0+): pages General / Server / On-screen display / Updates / About, auto-applying on change. See §12.
 - **Open log folder** (`%APPDATA%\Valet\logs`)
-- **Exit** (optional PIN/confirm so it isn't closed by accident from the couch)
+- ─────
+- **Exit**
 
-Tray tooltip mirrors Status. Tray icon may use a distinct glyph in `gaming` state.
+Not yet done (v1.1 ideas): a dynamic status label/tooltip (e.g. `Media (Kodi playing)`, `Gaming (Steam BPM)`), a distinct `gaming` glyph, and a couch-proof Exit confirm.
 
 > **UI polish (icon set, Settings layout, balloon styling) refined directly on the Windows machine by Yogi — spec fixes behavior, not pixels.**
 
@@ -340,7 +346,7 @@ Tray tooltip mirrors Status. Tray icon may use a distinct glyph in `gaming` stat
 
 ## 8. Project structure
 
-Already scaffolded; `dotnet build` succeeds. Current files match this layout (most are empty namespace stubs awaiting implementation):
+Current layout (all modules implemented):
 
 ```
 Valet/
@@ -353,26 +359,35 @@ Valet/
     app.manifest
     Program.cs                  # entry, single-instance mutex (working)
     App/
-      TrayApplication.cs        # NotifyIcon + menu + message loop (skeleton working)
-      Config.cs                 # JSON load/save (stub)
+      TrayApplication.cs        # NotifyIcon + menu + message loop
+      Config.cs                 # JSON load/save, defaults on first run
+      AutostartTask.cs          # schtasks logon task install/uninstall
+      AppResources.cs           # embedded icons
+      Settings/                 # WPF-UI Fluent settings window (0.2.0+): SettingsWindow, WpfTheme, Pages/*
     Kodi/
-      KodiController.cs         # launch / graceful close / kill
-      LifecycleStateMachine.cs  # reconciliation loop
-      SteamWatcher.cs           # EnumWindows poll for BPM (new vs original spec)
+      KodiController.cs         # launch / graceful close / kill / focus
+      KodiJsonRpc.cs            # activity probe for /status
+      LifecycleStateMachine.cs  # reconciliation loop + launch/focus actions
+      SteamWatcher.cs           # EnumWindows poll for BPM (steam + steamwebhelper)
+      SteamRunningGame.cs       # HKCU RunningAppID poll + store name lookup
+      SteamLauncher.cs          # steam.exe -bigpicture / steam://exit
       PowerEvents.cs            # SystemEvents.PowerModeChanged
     Power/
       PowerActions.cs           # Application.SetSuspendState + cancellable delayed sleep
     Server/
       HttpServer.cs             # HttpListener routing loop
       Auth.cs                   # token + CIDR
-      Endpoints.cs              # /, /status, /sleep, /sleep/cancel, /notify, /version
+      Endpoints.cs              # /, /status, /version, /sleep (/suspend), /sleep/cancel, /notify, /volume, /launch*, /focus*
     Notify/
-      Toast.cs                  # CommunityToolkit.WinUI.Notifications wrapper (new)
+      Toast.cs                  # Microsoft.Toolkit.Uwp.Notifications wrapper
     Osd/
-      VolumeOverlayWindow.xaml(.cs)  # deferred to v1.1
-      OsdController.cs                # deferred to v1.1
+      VolumeOverlayWindow.xaml(.cs)  # click-through volume flyout
+      OsdController.cs                # show/hide/fade, driven by POST /volume
+    Update/
+      UpdateChecker.cs, UpdateService.cs  # GitHub Releases auto-update (SHA256-verified)
     Native/
       NativeMethods.cs          # P/Invoke (EnumWindows, GetWindowText, WM_CLOSE, AUMID...)
+      Foreground.cs             # verified AttachThreadInput foreground steal
     Logging/
       Log.cs                    # rolling file log in %APPDATA%\Valet\logs
   installer/
@@ -413,7 +428,7 @@ New-NetFirewallRule -DisplayName "Valet HTTP 5009" -Direction Inbound `
 
 ## 10. Security
 
-- Token required on `/sleep`, `/sleep/cancel`, `/notify`. Status routes are read-only.
+- Token required on every state-changing route: `/sleep` (`/suspend`), `/sleep/cancel`, `/notify`, `/volume`, `/launch` (`/launch/kodi`, `/launch/steam`), `/focus` (`/focus/kodi`, `/focuskodi`, `/focus/steam`). Only `GET /`, `/status` and `/version` are token-free, and they are read-only.
 - CIDR allow-list (default `192.168.69.0/24`) rejects off-LAN callers with 403.
 - Random 32-byte hex token generated on first run; never logged.
 - `?delay=N` + balloon-countdown prevents accidental immediate suspend from a stray call.
@@ -484,9 +499,15 @@ Post-release follow-ups:
 1. `igomedia` cutover — uninstall RemoteShutdown (frees 5009), disable KodiLauncher autostart, revert the modded `script.securitycam` `mode:volume` addon once the OS OSD is confirmed.
 2. Confirm the remaining behaviors in normal use: wake → Kodi relaunch/refocus, `/sleep` under the logon task, HA reaching `:5009`, OSD over borderless games, the Mica settings window taking foreground over fullscreen Kodi, Kodi JSON-RPC + install path (§11 #2/#3).
 
-### Deferred (not blocking 0.2.0)
+### 0.2.1 — clean Steam → Kodi switch
 
-- **v1.1 ideas:** HA migration off `script.securitycam` (now possible via `POST /volume`); token-rotation grace window (§11 #6); dynamic tray status label + couch-proof Exit confirm (§9).
+- `/launch/kodi` and tray → *Launch Kodi* now share `LifecycleStateMachine.LaunchKodi`: refuse with `409 game_running` (game name + speakable message) while a Steam game runs; if Big Picture is up, quit Steam via documented `steam://exit` (not the undocumented `steam://close/bigpicture`) and wait up to 15 s for BP to go, else `500 failed`; otherwise just minimize the desktop client. Then commit MEDIA directly (no exit grace) and launch/focus Kodi.
+- Docs: stale DESIGN sections refreshed (status line, §4.1, §7 tray, §8 layout, §10 token scope); README HA examples moved to current `triggers:`/`actions:` syntax and `htpc_notify` builds its payload with `to_json` so a missing `image` is omitted rather than sent as `"None"`.
+- To confirm on `igomedia`: `steam://exit` from Big Picture → Kodi focused; `/launch/kodi` mid-game → 409, game untouched.
+
+### Deferred (not blocking)
+
+- **v1.1 ideas:** HA migration off `script.securitycam` (now possible via `POST /volume`); token-rotation grace window (§11 #6); dynamic tray status label + couch-proof Exit confirm (§7).
 
 ---
 

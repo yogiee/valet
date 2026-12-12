@@ -43,6 +43,33 @@ internal static class SteamLauncher
     }
 
     /// <summary>
+    /// Asks Steam to shut down completely (documented <c>steam://exit</c> — the same as the user
+    /// quitting Steam by hand). Fire-and-forget: the caller watches the BP window to see whether it
+    /// actually went away. Handing the URL to steam.exe forwards it to the running instance; when
+    /// steam.exe can't be resolved we fall back to the shell's steam:// protocol handler.
+    /// </summary>
+    public static bool Exit(string configuredPath)
+    {
+        const string url = "steam://exit";
+        var exe = ResolveExecutable(configuredPath);
+        try
+        {
+            var psi = exe is not null
+                ? new ProcessStartInfo { FileName = exe, Arguments = url, UseShellExecute = true,
+                                         WorkingDirectory = Path.GetDirectoryName(exe) ?? string.Empty }
+                : new ProcessStartInfo { FileName = url, UseShellExecute = true };
+            using var p = Process.Start(psi);
+            Log.Info($"Requested Steam to exit ({url} via {exe ?? "shell handler"})");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Steam exit request failed", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// The steam.exe Valet would launch, or null if none exists. Lets callers report "not
     /// configured" cleanly before attempting a launch.
     /// </summary>

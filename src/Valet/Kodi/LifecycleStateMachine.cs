@@ -17,10 +17,12 @@ internal enum ActionOutcome
     Ok,
     NotConfigured, // no kodi.exe / steam.exe to launch
     NotRunning,    // nothing to focus
+    GameRunning,   // refused: a Steam game is running, never yank it for Kodi
     Failed,        // launch or focus attempt didn't take
 }
 
-internal readonly record struct ActionResult(ActionOutcome Outcome)
+/// <param name="Game">For <see cref="ActionOutcome.GameRunning"/>: the running game's name, if known.</param>
+internal readonly record struct ActionResult(ActionOutcome Outcome, string? Game = null)
 {
     public bool Ok => Outcome == ActionOutcome.Ok;
 
@@ -134,7 +136,15 @@ internal sealed class LifecycleStateMachine : IDisposable
 
     // ---- On-demand launch / focus actions (tray + HTTP /launch, /focus) ----
 
-    /// <summary>Launches (if needed) and focuses Kodi. <see cref="ActionOutcome.NotConfigured"/> when no kodi.exe exists.</summary>
+    // How long to wait for Big Picture's window to go after asking Steam to exit.
+    private static readonly TimeSpan SteamExitTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Explicit "switch to Kodi" (tray + HTTP /launch): the Steam→Kodi mirror of the Kodi→Steam
+    /// handoff. Refuses while a Steam game is running. Otherwise exits Steam if Big Picture is up
+    /// (else just minimizes the desktop client), commits MEDIA (skipping the game-exit grace — this
+    /// was deliberate, not a window flicker), then launches and focuses Kodi.
+    /// </summary>
     public ActionResult LaunchKodi()
     {
         if (_kodi.ResolveExecutable() is null)
@@ -142,8 +152,64 @@ internal sealed class LifecycleStateMachine : IDisposable
             Log.Info("LaunchKodi: no kodi.exe configured or auto-detected");
             return ActionResult.NotConfigured;
         }
+
+        if (_steamGame.CurrentAppId is var appId and not 0)
+        {
+            var name = _steamGame.CurrentName;
+            Log.Info($"LaunchKodi refused: Steam app {appId} ('{name ?? "<unknown>"}') is running");
+            return new ActionResult(ActionOutcome.GameRunning, name);
+        }
+
+        if (!ExitSteamForKodi()) return ActionResult.Failed;
+
         return WithFocusGate(() => _kodi.LaunchAndFocus(WindowWait, FocusTimeout, ShouldAbort))
             ? ActionResult.Success : ActionResult.Failed;
+    }
+
+    /// <summary>
+    /// Gets Steam out of Kodi's way: if Big Picture is up, exits Steam entirely (waiting for BP to
+    /// go); otherwise minimizes any desktop client window. Then moves the state machine to MEDIA.
+    /// False only when Big Picture wouldn't close — launching Kodi then would leave us in GAMING
+    /// with Kodi up, and a later wake would close it.
+    /// </summary>
+    private bool ExitSteamForKodi()
+    {
+        if (_steam.IsBigPictureActive)
+        {
+            Log.Info("LaunchKodi: Big Picture is up with no game running — exiting Steam");
+            SteamLauncher.Exit(_config.SteamPath);
+
+            // Wait on the watcher's cached view (not a fresh enum) so that once we commit MEDIA
+            // below, the very next tick agrees BP is gone and doesn't bounce us back to GAMING.
+            var deadline = DateTime.UtcNow + SteamExitTimeout;
+            while (_steam.IsBigPictureActive && DateTime.UtcNow < deadline && !ShouldAbort())
+                Thread.Sleep(200);
+
+            if (_steam.IsBigPictureActive)
+            {
+                Log.Warn($"LaunchKodi: Big Picture still up {SteamExitTimeout.TotalSeconds:F0}s after steam://exit — not launching Kodi");
+                return false;
+            }
+            Log.Info("LaunchKodi: Big Picture gone");
+        }
+        else
+        {
+            // No BP: leave Steam running, just get any desktop client window off the screen.
+            SteamWatcher.MinimizeClientWindows();
+        }
+
+        lock (_sync)
+        {
+            // Re-check under the lock: a game could have started while we waited on BP.
+            if (_state != LifecycleState.Media && _steamGame.CurrentAppId == 0 && !_steam.IsBigPictureActive)
+            {
+                Log.Info($"State {_state} → {LifecycleState.Media} (explicit Kodi launch)");
+                _state = LifecycleState.Media;
+                _notGamingSinceUtc = null;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Launches Steam Big Picture. The tick reconciles to GAMING (and focuses BPM) on the next pass.</summary>

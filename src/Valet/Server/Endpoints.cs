@@ -261,6 +261,7 @@ internal sealed class Endpoints
             ActionOutcome.Ok            => (200, (string?)null),
             ActionOutcome.NotConfigured => (409, "not_configured"),
             ActionOutcome.NotRunning    => (409, "not_running"),
+            ActionOutcome.GameRunning   => (409, "game_running"),
             _                           => (500, "failed"),
         };
 
@@ -268,11 +269,15 @@ internal sealed class Endpoints
             return HttpServer.WriteJsonAsync(ctx.Response, status, new { ok = true, action, app });
 
         return HttpServer.WriteJsonAsync(ctx.Response, status,
-            new { ok = false, action, app, error, message = ActionMessage(action, app, result.Outcome) });
+            new { ok = false, action, app, error, game = result.Game, message = ActionMessage(action, app, result) });
     }
 
-    private static string ActionMessage(string action, string app, ActionOutcome outcome) => (app, outcome) switch
+    // Messages are phrased to be read out verbatim (e.g. by a voice assistant).
+    internal static string ActionMessage(string action, string app, ActionResult result) => (app, result.Outcome) switch
     {
+        (_,       ActionOutcome.GameRunning)   => result.Game is { Length: > 0 } g
+            ? $"{g} is still running. Quit the game before switching to Kodi."
+            : "A game is still running. Quit it before switching to Kodi.",
         ("kodi",  ActionOutcome.NotConfigured) => "No kodi.exe found. Set the Kodi path in Settings → General.",
         ("steam", ActionOutcome.NotConfigured) => "No steam.exe found. Set the Steam path in Settings → General.",
         ("kodi",  ActionOutcome.NotRunning)    => "Kodi isn't running.",

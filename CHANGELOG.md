@@ -3,6 +3,25 @@
 All notable changes to Valet. This project uses simple `0.x.y` versioning; releases live on
 [GitHub Releases](https://github.com/yogiee/valet/releases).
 
+## [0.2.1] — 2026-12-12
+
+A clean way back from Steam to Kodi, plus documentation fixes.
+
+### Added
+- **Clean Steam → Kodi switch.** `/launch/kodi` (and the tray's **Launch Kodi**) now gets Steam out
+  of the way first — the mirror of how Kodi steps aside for Steam. If Big Picture is up with no game
+  running, Valet quits Steam (just as you would by hand) and switches straight to Kodi (no
+  game-exit grace wait). If only the desktop Steam client is open, it's minimized and left running.
+- **Never interrupts a game.** While a Steam game is running, launching Kodi is refused with
+  `409 game_running` plus the game's name and a message suitable for reading aloud (the tray shows
+  it as a notification).
+
+### Documentation
+- README Home Assistant examples use the current automation syntax (`triggers:` / `actions:`).
+- The `htpc_notify` example no longer sends `"image": "None"` when no image is given, and builds
+  its JSON safely with `to_json`.
+- Design doc refreshed: status, tray menu, project layout, and which endpoints need the token.
+
 ## [0.2.0] — 2026-12-12
 
 Biggest batch since the OSD landed: a brand-new settings experience, a real fix for the Steam
@@ -37,10 +56,6 @@ Big Picture handoff, and new HTTP endpoints for launching and focusing apps.
 - `/focuskodi` is now a **deprecated alias** for `/focus/kodi` — existing Home Assistant wiring
   keeps working, but prefer `/focus/kodi` going forward.
 - The settings "Auto Update" tab is now the **Updates** page.
-
-> **Release note:** the GitHub release body for 0.2.0 must include the installer's SHA256 (e.g. a
-> line `SHA256: <hash>`) — the auto-updater verifies the download against it.
-
 ## Earlier releases
 
 See [GitHub Releases](https://github.com/yogiee/valet/releases) for v0.1.0 – v0.1.8 (HTTP server,
